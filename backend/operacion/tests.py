@@ -13,7 +13,7 @@ from usuarios.models import Documento, Empresa, VinculoEmpresa
 from .models import Formato, Registro
 from .reglas import errores_configuracion, validar_registro
 
-PNG = 'data:image/png;base64,' + base64.b64encode(b'\x89PNG\r\n\x1a\n' + b'\x00' * 40).decode()
+PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADwAAAAUCAYAAADRA14pAAAASElEQVR4Xu3TsQkAIBBD0ROcyDEc2DGcSFAstLdJCv9bICTcRQAAAKjlUqc60yGdUEfh0dvNV7EWVtsDyxf+7aJsHC8LAHi1AAnmDwLZ1Ef2AAAAAElFTkSuQmCC'  # firma con trazo real (RF_10: se rechaza el lienzo vacío)
 PDF = 'data:application/pdf;base64,' + base64.b64encode(b'%PDF-1.4\nficticio\n%%EOF').decode()
 
 
@@ -191,7 +191,7 @@ class FormatosTests(Base):
              'valida': 'Prevencionista', 'evidencia': '', 'estado': 'PUBLICADO'}
 
     def test_crear_versionar_publicar_sin_programar(self):
-        self.como('Administrador del cliente')
+        self.como('admin')
         r = self.client.post('/api/formatos/', self.ficha, format='json')
         self.assertEqual(r.status_code, 201, r.data)
         self.assertEqual(r.data['estado'], 'SIN_CONFIGURAR')  # el estado que llega se ignora
@@ -207,17 +207,20 @@ class FormatosTests(Base):
         self.assertEqual(r.data['versiones'][0]['campos'], campos)  # la versión 1 no cambia
 
     def test_validaciones_y_permisos(self):
+        # H-05: los formatos son comunes a todas las empresas; el admin del cliente no los modifica.
         self.como('Administrador del cliente')
+        self.assertEqual(self.client.post('/api/formatos/', self.ficha, format='json').status_code, 403)
+        self.como('admin')
         self.assertEqual(self.client.post('/api/formatos/', {**self.ficha, 'codigo': 'MAL'}, format='json').status_code, 400)
         self.assertEqual(self.client.post('/api/formatos/', {**self.ficha, 'codigo': 'SC-PRP-CHA-01'}, format='json').status_code, 400)
-        fid = Formato.objects.get(codigo='SC-PRP-INS-01').pk
+        fid = Formato.objects.get(codigo='SC-PRP-PTC-01').pk
         r = self.client.post(f'/api/formatos/{fid}/versiones/', {'campos': [{'id': 'a', 'etiqueta': '', 'tipo': 'texto'}]}, format='json')
         self.assertEqual(r.status_code, 400)
-        r = self.client.patch(f'/api/formatos/{fid}/', {**self.ficha, 'codigo': 'SC-PRP-INS-01', 'nombre': 'Inspección'}, format='json')
+        r = self.client.patch(f'/api/formatos/{fid}/', {**self.ficha, 'codigo': 'SC-PRP-PTC-01', 'nombre': 'Inspección'}, format='json')
         self.assertEqual((r.data['nombre'], r.data['estado']), ('Inspección', 'SIN_CONFIGURAR'))
         self.como('Supervisor')
         self.assertEqual(self.client.post('/api/formatos/', self.ficha, format='json').status_code, 403)
-        self.assertEqual(len(self.client.get('/api/formatos/').data), 25)
+        self.assertEqual(len(self.client.get('/api/formatos/').data), 27)
 
 
 class RegistrosTests(Base):

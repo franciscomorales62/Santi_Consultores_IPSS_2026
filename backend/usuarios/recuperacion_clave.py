@@ -96,7 +96,7 @@ def enviar_enlace(cuenta):
         'uid': str(cuenta.pk),
         'token': default_token_generator.make_token(cuenta),
     }, salt=SELLO)
-    enlace = url_publica() + '#restablecer?' + urlencode({'solicitud': solicitud})
+    enlace = url_publica() + '#/restablecer?' + urlencode({'solicitud': solicitud})
     conexion = correo_saliente()
     if getattr(conexion, 'stream', None) is not None:
         raise ValueError('La recuperación necesita un buzón de correo.')
@@ -138,9 +138,18 @@ class SolicitarRecuperacionView(APIView):
             cuenta = AccesoCorreoSerializer().buscar_usuario(serializer.validated_data)
         except serializers.ValidationError:
             cuenta = None
-        if cuenta is not None and cuenta_habilitada(cuenta):
+        cuentas = [cuenta] if cuenta is not None else []
+        if not cuentas and not serializer.validated_data.get('rut_empresa'):
+            # H-04: sin RUT de empresa, también se envía a las cuentas de empresas cliente con ese correo
+            # (una por empresa; el enlace restablece solo esa cuenta).
+            correo = serializer.validated_data['email'].strip().lower()
+            cuentas = list(get_user_model().objects.filter(vinculo_empresa__correo__iexact=correo,
+                                                           vinculo_empresa__empresa__activa=True)[:5])
+        for c in cuentas:
+            if not cuenta_habilitada(c):
+                continue
             try:
-                enviar_enlace(cuenta)
+                enviar_enlace(c)
             except Exception as error:
                 logger.error('Falló el envío de recuperación (%s).', type(error).__name__)
         return Response({'detail': AVISO}, status=202)

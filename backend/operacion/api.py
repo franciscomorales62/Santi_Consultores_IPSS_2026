@@ -14,7 +14,7 @@ from django.db.models.deletion import ProtectedError
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
-from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
+from rest_framework.exceptions import APIException, NotFound, PermissionDenied, ValidationError
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -28,10 +28,10 @@ from usuarios.permisos_empresa import (
 )
 
 from .models import (
-    A_CODIGO_BACKEND, A_CODIGO_PAUTA, CarpetaBase, Formato, Observacion, Registro, Servicio,
+    A_CODIGO_BACKEND, A_CODIGO_PAUTA, AsignacionServicio, CarpetaBase, Formato, Observacion, Registro, Servicio,
     TrabajadorNomina, VersionFormato,
 )
-from .reglas import PATRON_CODIGO, errores_configuracion, validar_registro
+from .reglas import PATRON_CODIGO, errores_configuracion, ids_trabajador, resultados_prueba, validar_registro
 
 MAX_ARCHIVOS_LOTE = 50
 
@@ -89,8 +89,27 @@ def puede(usuario, *roles):
 # Servicios y nómina
 # ---------------------------------------------------------------------------
 
+class Conflicto(APIException):
+    status_code = 409
+    default_detail = 'Conflicto'
+
+
+def solo_no_trabajador(usuario):
+    """H-13: el Trabajador no consulta datos de toda la empresa por la API."""
+    if puede(usuario, TRABAJADOR):
+        error('Tu rol no tiene acceso a esta información', 403)
+
+
+def servicios_visibles(usuario):
+    """Faenas visibles: las de su empresa; supervisor y prevencionista con asignación, solo las suyas."""
+    qs = Servicio.objects.filter(empresa__in=empresas_visibles(usuario))
+    if puede(usuario, SUPERVISOR, PREVENCIONISTA) and AsignacionServicio.objects.filter(usuario=usuario).exists():
+        qs = qs.filter(asignaciones__usuario=usuario)
+    return qs
+
+
 def servicio_json(s):
-    return {'id': s.id, 'empresa_id': s.empresa_id, 'nombre': s.nombre, 'mandante': s.mandante,
+    return {'id': s.id, 'empresa_id': s.empresa_id, 'nombre': s.nombre, 'mandante': s.mandante, 'lugar': s.lugar,
             'fecha_inicio': s.fecha_inicio.isoformat(),
             'fecha_termino': s.fecha_termino.isoformat() if s.fecha_termino else None}
 
@@ -104,17 +123,26 @@ class ServiciosView(APIView):
     permission_classes = (IsAuthenticated,)
 
     def get(self, request):
-        return Response([servicio_json(s) for s in Servicio.objects.filter(empresa__in=empresas_visibles(request.user))])
+        return Response([servicio_json(s) for s in servicios_visibles(request.user)])
+
+    def post(self, request):
+        from .api_cierre import guardar_servicio
+        return guardar_servicio(request, Servicio())
 
 
 class TrabajadoresView(APIView):
     permission_classes = (IsAuthenticated,)
 
     def get(self, request):
+        solo_no_trabajador(request.user)
         qs = TrabajadorNomina.objects.filter(empresa__in=empresas_visibles(request.user))
         if request.query_params.get('servicio'):
             qs = qs.filter(servicio_id=request.query_params['servicio'])
         return Response([trabajador_json(t) for t in qs])
+
+    def post(self, request):
+        from .api_cierre import guardar_trabajador
+        return guardar_trabajador(request, TrabajadorNomina())
 
 
 # ---------------------------------------------------------------------------
@@ -461,8 +489,9 @@ def aplicar_ficha(formato, datos):
 
 
 def solo_editores(usuario):
-    if not puede(usuario, SUPER_ADMIN, GERENTE):
-        error('Solo los administradores modifican formatos', 403)
+    # H-05: los formatos son comunes a todas las empresas; solo Santi Consultores (super administrador) los modifica.
+    if not puede(usuario, SUPER_ADMIN):
+        error('Solo el super administrador modifica formatos', 403)
 
 
 class FormatosView(APIView):
@@ -533,15 +562,32 @@ class EstadoFormatoView(APIView):
 def registro_json(r):
     return {'id': r.id, 'formato_id': r.formato_id, 'codigo': r.formato.codigo, 'version': r.version,
             'empresa_id': r.empresa_id, 'servicio_id': r.servicio_id, 'usuario_id': r.usuario_id,
-            'valores': r.valores, 'automaticos': r.automaticos, 'estado': r.estado, 'motivo': r.motivo or None}
+            'valores': r.valores, 'automaticos': r.automaticos, 'estado': r.estado, 'motivo': r.motivo or None,
+            'hash_sha256': r.hash_sha256 or None, 'resultado': r.resultado or {}, 'id_cliente': r.id_cliente,
+            'creado': r.creado.isoformat() if r.creado else None}
+
+
+def registros_visibles(usuario):
+    qs = Registro.objects.filter(empresa__in=empresas_visibles(usuario)).select_related('formato')
+    if puede(usuario, TRABAJADOR):
+        # Solo los registros donde aparece en la nómina (por su RUT).
+        vinculo = getattr(usuario, 'vinculo_empresa', None)
+        mios = {str(i) for i in TrabajadorNomina.objects.filter(
+            empresa__in=empresas_visibles(usuario), rut=getattr(vinculo, 'rut', None) or '-').values_list('id', flat=True)}
+        ids = []
+        for r in qs:
+            version = r.formato.versiones.filter(version=r.version).first()
+            if version and mios & {str(x) for x in ids_trabajador(version.campos, r.valores)}:
+                ids.append(r.id)
+        qs = qs.filter(id__in=ids)
+    return qs
 
 
 class RegistrosView(APIView):
     permission_classes = (IsAuthenticated,)
 
     def get(self, request):
-        qs = Registro.objects.filter(empresa__in=empresas_visibles(request.user)).select_related('formato')
-        return Response([registro_json(r) for r in qs])
+        return Response([registro_json(r) for r in registros_visibles(request.user)])
 
     def post(self, request):
         d = request.data
@@ -549,6 +595,14 @@ class RegistrosView(APIView):
         if not puede(usuario, SUPER_ADMIN, GERENTE, SUPERVISOR, PREVENCIONISTA):
             error('Tu rol no puede llenar formatos', 403)
         empresa = empresa_permitida(usuario, d.get('empresa_id'))
+        id_cliente = str(d.get('id_cliente') or '').strip()[:40] or None
+        if id_cliente:
+            previo = Registro.objects.filter(id_cliente=id_cliente).first()
+            if previo is not None:
+                # RF_16: reenvío de la cola sin conexión; no se duplica.
+                if previo.empresa_id != empresa.id:
+                    error('Identificador de registro inválido')
+                return Response(registro_json(previo), status=200)
         formato = get_object_or_404(Formato, pk=d.get('formato_id'))
         if formato.estado != Formato.Estado.PUBLICADO:
             error('El formato no está publicado')
@@ -560,11 +614,21 @@ class RegistrosView(APIView):
             servicio = Servicio.objects.filter(pk=d['servicio_id'], empresa=empresa).first()
             if servicio is None:
                 error('El servicio no pertenece a la empresa')
+        else:
+            # H-03: si no llega la faena, se usa la asignada al usuario (si tiene una sola).
+            propias = list(Servicio.objects.filter(empresa=empresa, asignaciones__usuario=usuario)[:2])
+            servicio = propias[0] if len(propias) == 1 else None
         valores = d.get('valores') if isinstance(d.get('valores'), dict) else {}
         # El backend vuelve a validar: no confía en la validación del navegador.
         errores = validar_registro(version.campos, valores)
         if errores:
             raise ValidationError({'detail': 'El registro tiene campos incompletos', 'errores': errores})
+        # H-06: los trabajadores deben ser de la nómina de esta empresa.
+        usados = {str(x) for x in ids_trabajador(version.campos, valores)}
+        if usados:
+            validos = {str(i) for i in TrabajadorNomina.objects.filter(empresa=empresa).values_list('id', flat=True)}
+            if not usados <= validos:
+                error('Hay trabajadores que no pertenecen a la nómina de la empresa')
         automaticos = dict(d.get('automaticos') or {})
         ahora = timezone.localtime()
         # Los datos automáticos los fija el servidor (trazabilidad RF_12).
@@ -576,9 +640,16 @@ class RegistrosView(APIView):
                 carpeta=carpeta, nombre=f'{formato.codigo} · {formato.nombre}'[:180], tipo='Registro',
                 fecha_documento=ahora.date(), fecha_carga=ahora, cargado_por=usuario, trabajador=nombre_de(usuario),
                 origen=Documento.Origen.FORMATO, obligatorio=True)
-            registro = Registro.objects.create(formato=formato, version=version.version, empresa=empresa,
-                                               servicio=servicio, usuario=usuario, valores=valores,
-                                               automaticos=automaticos, documento=documento)
+            registro = Registro(formato=formato, version=version.version, empresa=empresa, servicio=servicio,
+                                usuario=usuario, valores=valores, automaticos=automaticos, documento=documento,
+                                id_cliente=id_cliente, resultado=resultados_prueba(version.campos, valores))
+            from .pdf_registro import huella
+            registro.hash_sha256 = huella(registro)
+            try:
+                with transaction.atomic():
+                    registro.save()
+            except IntegrityError:
+                error('Registro duplicado')
         _auditar(request, 'ENVIAR', 'registro', registro.id, formato.codigo, empresa)
         return Response(registro_json(registro), status=201)
 
@@ -598,6 +669,9 @@ class ValidacionRegistroView(APIView):
             error('Estado no válido')
         if estado == Registro.Estado.RECHAZADO and not motivo:
             error('Indica el motivo del rechazo')
+        if registro.estado != Registro.Estado.ENVIADO:
+            # H-09: un registro se valida una sola vez.
+            raise Conflicto('El registro ya fue validado')
         registro.estado, registro.motivo = estado, motivo
         registro.validado_por, registro.fecha_validacion = request.user, timezone.now()
         registro.save(update_fields=['estado', 'motivo', 'validado_por', 'fecha_validacion'])

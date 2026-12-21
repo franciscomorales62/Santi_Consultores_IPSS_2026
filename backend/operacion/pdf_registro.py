@@ -69,7 +69,8 @@ def _trabajador(valor, cache):
     if not valor:
         return '—'
     if valor not in cache:
-        t = TrabajadorNomina.objects.filter(pk=valor).first() if str(valor).isdigit() else None
+        # H-06: solo la nómina de la empresa del registro.
+        t = TrabajadorNomina.objects.filter(pk=valor, empresa_id=cache.get('__empresa')).first() if str(valor).isdigit() else None
         cache[valor] = f'{t.nombre} · {t.rut} · {t.cargo}' if t else str(valor)
     return cache[valor]
 
@@ -98,12 +99,17 @@ def huella(registro):
     return hashlib.sha256(contenido.encode()).hexdigest()
 
 
+def verificar(registro):
+    """RNF_03: compara la huella guardada con la recalculada desde el contenido actual."""
+    return bool(registro.hash_sha256) and registro.hash_sha256 == huella(registro)
+
+
 def generar_pdf(registro):
     """Devuelve los bytes del PDF de respaldo del registro."""
     version = VersionFormato.objects.filter(formato=registro.formato, version=registro.version).first()
     campos = version.campos if version else []
     formato, empresa, servicio = registro.formato, registro.empresa, registro.servicio
-    cache = {}
+    cache = {'__empresa': registro.empresa_id}
     local = timezone.localtime(registro.creado)
 
     h = []
@@ -161,7 +167,8 @@ def generar_pdf(registro):
 
     h.append(Spacer(1, 14))
     h.append(Paragraph(
-        f'Huella SHA-256 del contenido: {huella(registro)}<br/>Documento generado por SantiApp el '
+        f'Huella SHA-256 guardada al crear el registro: {registro.hash_sha256 or "no disponible"}<br/>'
+        f'Verificación de integridad: {"ÍNTEGRO (coincide con el contenido actual)" if verificar(registro) else "NO ÍNTEGRO: el contenido cambió después de su creación"}<br/>Documento generado por SantiApp el '
         f'{timezone.localtime().strftime("%d-%m-%Y %H:%M")}. La huella permite verificar que los datos no fueron '
         'modificados después del registro; las acciones sobre este registro constan en la bitácora de auditoría.', CHICO))
 
@@ -186,4 +193,4 @@ def nombre_archivo(registro):
     return f'{registro.formato.codigo}_{fecha}_folio{registro.id:06d}.pdf'
 
 
-__all__ = ['generar_pdf', 'nombre_archivo', 'huella', 'datetime']
+__all__ = ['generar_pdf', 'nombre_archivo', 'huella', 'verificar', 'datetime']

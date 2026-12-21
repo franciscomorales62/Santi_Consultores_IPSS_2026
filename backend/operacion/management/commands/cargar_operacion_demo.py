@@ -73,5 +73,12 @@ class Command(BaseCommand):
                 if formato and formato.estado == Formato.Estado.PUBLICADO:
                     TareaProgramada.objects.get_or_create(servicio=s, formato=formato, frecuencia=frecuencia,
                                                           defaults={'fecha_inicio': lunes, 'hora': hora})
+        # H-03: cada supervisor y prevencionista de la demo queda asignado a la primera faena de su empresa.
+        from operacion.models import AsignacionServicio
+        from usuarios.models import VinculoEmpresa
+        for v in VinculoEmpresa.objects.filter(usuario__groups__name__in=('Supervisor', 'Prevencionista')).select_related('usuario'):
+            s = Servicio.objects.filter(empresa_id=v.empresa_id).first()
+            if s:
+                AsignacionServicio.objects.get_or_create(usuario=v.usuario, servicio=s)
         self.stdout.write(f'Formatos: {Formato.objects.count()} · servicios: {Servicio.objects.count()} · '
                           f'nómina: {TrabajadorNomina.objects.count()}')

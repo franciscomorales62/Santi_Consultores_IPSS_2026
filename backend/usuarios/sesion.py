@@ -82,4 +82,12 @@ class YoView(APIView):
             'empresa': EmpresaSerializer(vinculo.empresa).data if vinculo else None,
             # Empresas a las que puede cambiar sin reingresar la contraseña (menú "Cambiar empresa").
             'empresas_disponibles': empresas_disponibles(request),
+            # H-03: faenas asignadas (la primera es la de trabajo por defecto).
+            **faenas_de(cuenta),
         })
+
+
+def faenas_de(cuenta):
+    from operacion.models import AsignacionServicio
+    ids = list(AsignacionServicio.objects.filter(usuario=cuenta).values_list('servicio_id', flat=True))
+    return {'servicio_id': ids[0] if ids else None, 'servicios_ids': ids}

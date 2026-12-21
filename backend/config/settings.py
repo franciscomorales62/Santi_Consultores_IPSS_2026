@@ -25,7 +25,8 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = os.environ["DJANGO_SECRET_KEY"]
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.environ.get('DJANGO_DEBUG', 'true').lower() == 'true'
+# H-18: sin la variable, DEBUG queda apagado (seguro por defecto).
+DEBUG = os.environ.get('DJANGO_DEBUG', 'false').lower() == 'true'
 
 ALLOWED_HOSTS = ['backend', 'localhost', '127.0.0.1', *filter(None, os.environ.get('DJANGO_ALLOWED_HOSTS', '').split(','))]
 
@@ -40,7 +41,8 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'rest_framework',
-'usuarios',
+    'rest_framework_simplejwt.token_blacklist',
+    'usuarios',
     'operacion',
 ]
 
@@ -52,6 +54,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'operacion.auditoria.AuditoriaMiddleware',
 ]
 
 ROOT_URLCONF = 'config.urls'
@@ -153,7 +156,19 @@ SIMPLE_JWT = {
     'ACCESS_TOKEN_LIFETIME': timedelta(minutes=15),
     'REFRESH_TOKEN_LIFETIME': timedelta(minutes=30),
     'ROTATE_REFRESH_TOKENS': True,
+    # H-19: el refresh usado o cerrado con "Salir" queda en lista negra.
+    'BLACKLIST_AFTER_ROTATION': True,
 }
+
+# H-18 / RNF_01: con HTTPS detrás del proxy (Caddy o nginx con certificado), activar DJANGO_HTTPS=true.
+if os.environ.get('DJANGO_HTTPS', 'false').lower() == 'true':
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SECURE_SSL_REDIRECT = True
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = 31536000
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_REDIRECT_EXEMPT = [r'^api/health/?$']
 
 # RF06 - Almacenamiento documental privado
 MEDIA_ROOT = BASE_DIR / 'media_privada'

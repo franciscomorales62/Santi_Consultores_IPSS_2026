@@ -10,6 +10,8 @@ from rest_framework.views import APIView
 from usuarios.models import Documento
 from usuarios.permisos_empresa import GERENTE, PREVENCIONISTA, REVISOR, SUPER_ADMIN, SUPERVISOR, empresa_usuario
 
+from usuarios.permisos_empresa import TRABAJADOR
+
 from .api import CODIGO_ROL, empresa_permitida, empresas_visibles, error, fecha_o_nada, nombre_de, puede, rol_actual
 from .models import Bitacora, Formato, Observacion, Registro, Requisito, Servicio, TareaProgramada
 
@@ -52,7 +54,16 @@ class BitacoraView(APIView):
             qs = qs.filter(empresa_id=p['empresa'])
         if p.get('accion'):
             qs = qs.filter(accion=p['accion'])
-        return Response([bitacora_json(b) for b in qs[:500]])
+        # RF_12 CA2: filtros por usuario y por rango de fechas (informes por período).
+        if p.get('usuario'):
+            qs = qs.filter(usuario_nombre__icontains=p['usuario'])
+        desde, hasta = fecha_o_nada(p.get('desde')), fecha_o_nada(p.get('hasta'))
+        if desde:
+            qs = qs.filter(fecha__date__gte=desde)
+        if hasta:
+            qs = qs.filter(fecha__date__lte=hasta)
+        limite = 5000 if (desde or hasta) else 500
+        return Response([bitacora_json(b) for b in qs[:limite]])
 
 
 # ---------------------------------------------------------------------------
@@ -71,6 +82,9 @@ def estado_documento(d, hoy, dias_aviso=30):
 
 def requisito_json(r, hoy):
     docs = Documento.objects.filter(carpeta__departamento__empresa=r.empresa, tipo__iexact=r.tipo_documento)
+    # H-22: un documento que viene de un registro solo cuenta si el registro fue aprobado.
+    docs = [d for d in docs if d.origen != Documento.Origen.FORMATO
+            or Registro.objects.filter(documento=d, estado=Registro.Estado.APROBADO).exists()]
     vigente = max(docs, key=lambda d: d.fecha_vencimiento or date.max, default=None)
     estado = 'FALTA' if vigente is None else estado_documento(vigente, hoy, r.dias_aviso)
     return {'id': r.id, 'empresa_id': r.empresa_id, 'mandante': r.mandante, 'nombre': r.nombre,
@@ -83,6 +97,8 @@ class RequisitosView(APIView):
     permission_classes = (IsAuthenticated,)
 
     def get(self, request):
+        if puede(request.user, TRABAJADOR):
+            error('Tu rol no tiene acceso a esta información', 403)
         hoy = date.today()
         qs = Requisito.objects.filter(empresa__in=empresas_visibles(request.user), activo=True)
         if request.query_params.get('empresa'):
@@ -131,9 +147,13 @@ class AlertasView(APIView):
     permission_classes = (IsAuthenticated,)
 
     def get(self, request):
+        if puede(request.user, TRABAJADOR):
+            error('Tu rol no tiene acceso a esta información', 403)
         hoy = date.today()
         empresas = empresas_visibles(request.user)
         alertas = []
+        from .api_cierre import avisos_prevencion
+        alertas.extend(avisos_prevencion(empresas))
         for d in Documento.objects.filter(carpeta__departamento__empresa__in=empresas, fecha_vencimiento__isnull=False,
                                           fecha_vencimiento__lte=hoy + timedelta(days=30)):
             estado = estado_documento(d, hoy)
@@ -150,7 +170,7 @@ class AlertasView(APIView):
             alertas.append({'tipo': 'OBSERVACION', 'empresa_id': o.documento.carpeta.departamento.empresa_id,
                             'documento_id': o.documento_id, 'titulo': o.documento.nombre,
                             'fecha': o.actualizar_hasta.isoformat(), 'detalle': f'Plazo de observación vencido: {o.texto}'})
-        orden = {'VENCIDO': 0, 'FALTA': 1, 'OBSERVACION': 2, 'POR_VENCER': 3}
+        orden = {'NEGATIVA': 0, 'NO_APTO': 0, 'VENCIDO': 1, 'FALTA': 2, 'OBSERVACION': 3, 'POR_VENCER': 4}
         alertas.sort(key=lambda a: (orden[a['tipo']], a['fecha'] or ''))
         return Response(alertas)
 
@@ -180,6 +200,8 @@ class TareasProgramadasView(APIView):
     permission_classes = (IsAuthenticated,)
 
     def get(self, request):
+        if puede(request.user, TRABAJADOR):
+            error('Tu rol no tiene acceso a esta información', 403)
         qs = TareaProgramada.objects.filter(servicio__empresa__in=empresas_visibles(request.user)).select_related('servicio', 'formato')
         return Response([tarea_json(t) for t in qs])
 
@@ -231,6 +253,8 @@ class CalendarioView(APIView):
     permission_classes = (IsAuthenticated,)
 
     def get(self, request):
+        if puede(request.user, TRABAJADOR):
+            error('Tu rol no tiene acceso a esta información', 403)
         hoy = date.today()
         desde = fecha_o_nada(request.query_params.get('desde')) or hoy - timedelta(days=hoy.weekday())
         hasta = fecha_o_nada(request.query_params.get('hasta')) or desde + timedelta(days=6)

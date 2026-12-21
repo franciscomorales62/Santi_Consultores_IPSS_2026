@@ -30,6 +30,7 @@ class Servicio(models.Model):
     empresa = models.ForeignKey(Empresa, on_delete=models.PROTECT, related_name='servicios')
     nombre = models.CharField(max_length=180)
     mandante = models.CharField(max_length=180, blank=True, default='')
+    lugar = models.CharField(max_length=180, blank=True, default='')
     fecha_inicio = models.DateField()
     fecha_termino = models.DateField(null=True, blank=True)
 
@@ -109,6 +110,12 @@ class Registro(models.Model):
     fecha_validacion = models.DateTimeField(null=True, blank=True)
     creado = models.DateTimeField(auto_now_add=True)
     documento = models.OneToOneField(Documento, on_delete=models.SET_NULL, null=True, blank=True, related_name='registro')
+    # RNF_03: huella SHA-256 guardada al crear el registro (permite detectar alteraciones posteriores).
+    hash_sha256 = models.CharField(max_length=64, blank=True, default='')
+    # RF_16: identificador generado en el navegador; evita duplicar un registro al sincronizar sin conexión.
+    id_cliente = models.CharField(max_length=40, null=True, blank=True, unique=True)
+    # RF_09: resultado calculado en el servidor para los campos de prueba (puntaje, aprobado).
+    resultado = models.JSONField(default=dict, blank=True)
 
     class Meta:
         ordering = ('-creado', '-id')
@@ -183,3 +190,32 @@ class Bitacora(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValueError('La bitácora no se elimina')
+
+
+class AsignacionServicio(models.Model):
+    """RF_02 CA4 / RF_13: faenas a las que está asignado un usuario (supervisor, prevencionista)."""
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='asignaciones')
+    servicio = models.ForeignKey(Servicio, on_delete=models.CASCADE, related_name='asignaciones')
+
+    class Meta:
+        ordering = ('id',)
+        constraints = [models.UniqueConstraint(fields=('usuario', 'servicio'), name='asignacion_unica')]
+
+
+class CierreDiario(models.Model):
+    """RF_14: cierre del día de una faena (completo o con observaciones)."""
+    class Estado(models.TextChoices):
+        COMPLETO = 'COMPLETO'
+        CON_OBSERVACIONES = 'CON_OBSERVACIONES'
+
+    servicio = models.ForeignKey(Servicio, on_delete=models.PROTECT, related_name='cierres')
+    fecha = models.DateField()
+    estado = models.CharField(max_length=20, choices=Estado.choices)
+    observaciones = models.TextField(blank=True, default='')
+    pendientes = models.JSONField(default=list, blank=True)
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ('-fecha', '-id')
+        constraints = [models.UniqueConstraint(fields=('servicio', 'fecha'), name='cierre_unico_por_dia')]

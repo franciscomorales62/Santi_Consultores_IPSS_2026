@@ -962,8 +962,42 @@
    "firma": "",
    "valida": "",
    "evidencia": "",
-   "estado": "SIN_CONFIGURAR",
-   "versiones": []
+   "estado": "PUBLICADO",
+   "versiones": [
+    {
+     "version": 1,
+     "fecha": "2026-12-21T09:00:00Z",
+     "autor": "Santi Consultores",
+     "campos": [
+      {
+       "id": "area",
+       "etiqueta": "Área inspeccionada",
+       "tipo": "texto",
+       "obligatorio": true
+      },
+      {
+       "id": "condiciones",
+       "etiqueta": "Condiciones (preguntas provisorias, se reemplazan por las de la clienta)",
+       "tipo": "sna",
+       "obligatorio": true,
+       "no_exige_evidencia": true,
+       "items": [
+        "Orden y limpieza",
+        "Señalización",
+        "Accesos y vías de evacuación",
+        "Extintores operativos",
+        "Iluminación adecuada"
+       ]
+      },
+      {
+       "id": "firma_inspector",
+       "etiqueta": "Firma de quien inspecciona",
+       "tipo": "firma",
+       "obligatorio": true
+      }
+     ]
+    }
+   ]
   },
   {
    "id": 8,
@@ -1024,8 +1058,86 @@
    "firma": "",
    "valida": "",
    "evidencia": "",
-   "estado": "SIN_CONFIGURAR",
-   "versiones": []
+   "estado": "PUBLICADO",
+   "versiones": [
+    {
+     "version": 1,
+     "fecha": "2026-12-21T09:00:00Z",
+     "autor": "Santi Consultores",
+     "campos": [
+      {
+       "id": "tema",
+       "etiqueta": "Tema de la capacitación o reinducción",
+       "tipo": "texto",
+       "obligatorio": true
+      },
+      {
+       "id": "tipo",
+       "etiqueta": "Tipo",
+       "tipo": "lista",
+       "obligatorio": true,
+       "opciones": [
+        "Capacitación",
+        "Reinducción"
+       ]
+      },
+      {
+       "id": "trabajador",
+       "etiqueta": "Trabajador evaluado",
+       "tipo": "trabajador",
+       "obligatorio": true
+      },
+      {
+       "id": "prueba",
+       "etiqueta": "Prueba de comprensión",
+       "tipo": "prueba",
+       "obligatorio": true,
+       "puntaje_minimo": 70,
+       "preguntas": [
+        {
+         "texto": "¿Qué debe hacer antes de intervenir un equipo energizado?",
+         "opciones": [
+          "Bloquear y etiquetar la fuente de energía",
+          "Avisar al compañero y comenzar",
+          "Solo usar guantes"
+         ],
+         "correcta": 0
+        },
+        {
+         "texto": "¿Puede negarse a realizar una tarea con riesgo grave e inminente?",
+         "opciones": [
+          "No, nunca",
+          "Sí, y debe informarlo al supervisor",
+          "Solo si lo autoriza el mandante"
+         ],
+         "correcta": 1
+        },
+        {
+         "texto": "¿Cada cuánto se revisa el EPP?",
+         "opciones": [
+          "Una vez al año",
+          "Antes de cada uso",
+          "Solo cuando se rompe"
+         ],
+         "correcta": 1
+        }
+       ]
+      },
+      {
+       "id": "firma_trabajador",
+       "etiqueta": "Firma del trabajador",
+       "tipo": "firma",
+       "obligatorio": true
+      },
+      {
+       "id": "firma_relator",
+       "etiqueta": "Firma del relator",
+       "tipo": "firma",
+       "obligatorio": true
+      }
+     ]
+    }
+   ]
   },
   {
    "id": 11,
@@ -1428,6 +1540,135 @@
       {
        "id": "firma_supervisor",
        "etiqueta": "Firma del supervisor",
+       "tipo": "firma",
+       "obligatorio": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "codigo_ref": "",
+   "ola": 2,
+   "captura": [
+    "F",
+    "Fi"
+   ],
+   "hora_limite": null,
+   "evidencia": "Foto",
+   "estado": "PUBLICADO",
+   "id": 26,
+   "codigo": "SC-PRP-NEG-01",
+   "nombre": "Negativa a realizar una tarea (derecho a saber y a negarse)",
+   "departamento": "PRP",
+   "carpeta_id": 7,
+   "frecuencia": "POR_EVENTO",
+   "llena": "Supervisor o Trabajador",
+   "firma": "Trabajador y supervisor",
+   "valida": "Prevencionista",
+   "versiones": [
+    {
+     "version": 1,
+     "fecha": "2026-12-21T09:00:00Z",
+     "autor": "Santi Consultores",
+     "campos": [
+      {
+       "id": "trabajador",
+       "etiqueta": "Trabajador que se niega",
+       "tipo": "trabajador",
+       "obligatorio": true
+      },
+      {
+       "id": "tarea",
+       "etiqueta": "Tarea",
+       "tipo": "texto",
+       "obligatorio": true
+      },
+      {
+       "id": "riesgo",
+       "etiqueta": "Riesgo detectado",
+       "tipo": "texto_largo",
+       "obligatorio": true
+      },
+      {
+       "id": "fotos",
+       "etiqueta": "Fotos del riesgo",
+       "tipo": "foto",
+       "obligatorio": true,
+       "min_fotos": 1
+      },
+      {
+       "id": "firma_trabajador",
+       "etiqueta": "Firma del trabajador",
+       "tipo": "firma",
+       "obligatorio": true
+      },
+      {
+       "id": "firma_supervisor",
+       "etiqueta": "Firma del supervisor",
+       "tipo": "firma",
+       "obligatorio": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "codigo_ref": "",
+   "ola": 2,
+   "captura": [
+    "F",
+    "Fi"
+   ],
+   "hora_limite": "08:30",
+   "evidencia": "—",
+   "estado": "PUBLICADO",
+   "id": 27,
+   "codigo": "SC-PRP-APT-01",
+   "nombre": "Evaluación de aptitud diaria (protocolo psicosocial MINSAL)",
+   "departamento": "PRP",
+   "carpeta_id": 2,
+   "frecuencia": "DIARIA",
+   "llena": "Supervisor",
+   "firma": "Trabajador",
+   "valida": "Prevencionista",
+   "versiones": [
+    {
+     "version": 1,
+     "fecha": "2026-12-21T09:00:00Z",
+     "autor": "Santi Consultores",
+     "campos": [
+      {
+       "id": "trabajador",
+       "etiqueta": "Trabajador",
+       "tipo": "trabajador",
+       "obligatorio": true
+      },
+      {
+       "id": "estado",
+       "etiqueta": "Estado para iniciar la jornada",
+       "tipo": "sna",
+       "obligatorio": true,
+       "items": [
+        "Durmió lo suficiente",
+        "Se siente en condiciones físicas",
+        "Se siente en condiciones anímicas",
+        "Sin consumo de alcohol o drogas"
+       ]
+      },
+      {
+       "id": "apto",
+       "etiqueta": "Resultado",
+       "tipo": "lista",
+       "obligatorio": true,
+       "opciones": [
+        "APTO",
+        "NO APTO"
+       ]
+      },
+      {
+       "id": "firma_trabajador",
+       "etiqueta": "Firma del trabajador",
        "tipo": "firma",
        "obligatorio": true
       }

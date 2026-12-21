@@ -149,3 +149,37 @@ urlpatterns += [
     ruta_empresa('api/registros/<int:pk>/pdf/', __import__('operacion.api', fromlist=['x']).RegistroPdfView.as_view(), name='registro-pdf'),
     ruta_empresa('api/calendario/', ea3.CalendarioView.as_view(), name='calendario'),
 ]
+
+from operacion import api_cierre as cierre
+
+urlpatterns += [
+    ruta_empresa('api/servicios/<int:pk>/', cierre.ServicioDetalleView.as_view(), name='servicio'),
+    ruta_empresa('api/trabajadores/<int:pk>/', cierre.TrabajadorDetalleView.as_view(), name='trabajador'),
+    ruta_empresa('api/asignaciones/', cierre.AsignacionesView.as_view(), name='asignaciones'),
+    ruta_empresa('api/asignaciones/<int:pk>/', cierre.AsignacionDetalleView.as_view(), name='asignacion'),
+    ruta_empresa('api/registros/<int:pk>/', cierre.RegistroDetalleView.as_view(), name='registro'),
+    ruta_empresa('api/registros/<int:pk>/verificar/', cierre.VerificarRegistroView.as_view(), name='registro-verificar'),
+    ruta_empresa('api/cumplimiento/', cierre.CumplimientoView.as_view(), name='cumplimiento'),
+    ruta_empresa('api/cierres/', cierre.CierreDiarioView.as_view(), name='cierres'),
+]
+
+from rest_framework.permissions import AllowAny as _AllowAny
+from rest_framework.response import Response as _Response
+from rest_framework.views import APIView as _APIView
+from rest_framework_simplejwt.tokens import RefreshToken as _RefreshToken
+
+
+class SalirView(_APIView):
+    """H-19: cierra la sesión en el servidor dejando el refresh en lista negra."""
+    permission_classes = (_AllowAny,)
+    authentication_classes = ()
+
+    def post(self, request):
+        try:
+            _RefreshToken(request.data.get('refresh')).blacklist()
+        except Exception:
+            pass
+        return _Response(status=204)
+
+
+urlpatterns += [ruta_empresa('api/auth/salir/', SalirView.as_view(), name='salir')]
