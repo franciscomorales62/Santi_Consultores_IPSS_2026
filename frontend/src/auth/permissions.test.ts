@@ -13,7 +13,8 @@ describe('matriz de permisos (RF_02, pauta sección 4)', () => {
 
   it('los administradores configuran formatos; el resto no', () => {
     expect(puedeEditarFormatos('SUPER_ADMIN')).toBe(true)
-    expect(puedeEditarFormatos('ADMIN_CLIENTE')).toBe(true)
+    // H-05: los formatos son comunes a todas las empresas; solo el super administrador los modifica.
+    expect(puedeEditarFormatos('ADMIN_CLIENTE')).toBe(false)
     expect(puedeEditarFormatos('SUPERVISOR')).toBe(false)
     expect(puedeVer('SUPERVISOR', 'formatos')).toBe(false)
   })

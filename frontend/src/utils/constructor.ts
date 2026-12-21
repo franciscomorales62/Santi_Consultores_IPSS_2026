@@ -1,5 +1,5 @@
 // Reglas del constructor de formatos: crear y ordenar campos, validar la configuración y versionar.
-import type { Campo, Formato, TipoCampo } from '../types'
+import type { Campo, Formato, PreguntaPrueba, TipoCampo } from '../types'
 
 export const NOMBRE_TIPO: Record<TipoCampo, string> = {
   texto: 'Texto corto',
@@ -16,6 +16,7 @@ export const NOMBRE_TIPO: Record<TipoCampo, string> = {
   trabajador: 'Trabajador de la nómina',
   tabla: 'Tabla repetible',
   escaneo: 'Escaneo de documento',
+  prueba: 'Prueba de selección múltiple',
 }
 
 /** Tipos que se pueden usar como columna de una tabla repetible. */
@@ -76,6 +77,13 @@ export function validarConfiguracion(f: Pick<Formato, 'codigo' | 'nombre'>, camp
     if (c.tipo === 'sna' && !(c.items ?? []).some((o) => o.trim())) errores.push(`"${nombre}" necesita al menos un ítem`)
     if (c.tipo === 'tabla' && !(c.columnas ?? []).length) errores.push(`"${nombre}" necesita columnas`)
     if (c.tipo === 'numero' && c.min !== undefined && c.max !== undefined && c.min > c.max) errores.push(`"${nombre}": el mínimo es mayor que el máximo`)
+    if (c.tipo === 'prueba') {
+      if (!(c.preguntas ?? []).length) errores.push(`"${nombre}" necesita al menos una pregunta`)
+      ;(c.preguntas ?? []).forEach((q, i) => {
+        if (q.opciones.filter((o) => o.trim()).length < 2) errores.push(`"${nombre}": la pregunta ${i + 1} necesita al menos dos alternativas`)
+        else if (!(q.correcta >= 0 && q.correcta < q.opciones.length)) errores.push(`"${nombre}": la pregunta ${i + 1} necesita la alternativa correcta`)
+      })
+    }
   }
   return errores
 }
@@ -98,4 +106,20 @@ export function agregarVersion(f: Formato, campos: Campo[], autor: string, fecha
 export const lineas = {
   aLista: (texto: string) => texto.split('\n').map((l) => l.trim()).filter(Boolean),
   aTexto: (lista?: string[]) => (lista ?? []).join('\n'),
+}
+
+/**
+ * RF_09: preguntas de una prueba en texto, una por línea: "Pregunta | *Correcta | Otra | Otra".
+ * La alternativa marcada con * es la correcta.
+ */
+export function preguntasDesdeTexto(texto: string): PreguntaPrueba[] {
+  return texto.split('\n').map((l) => l.trim()).filter(Boolean).map((linea) => {
+    const [pregunta, ...alts] = linea.split('|').map((x) => x.trim())
+    const correcta = alts.findIndex((a) => a.startsWith('*'))
+    return { texto: pregunta, opciones: alts.map((a) => a.replace(/^\*/, '').trim()), correcta }
+  })
+}
+
+export function preguntasATexto(preguntas: PreguntaPrueba[] = []): string {
+  return preguntas.map((q) => [q.texto, ...q.opciones.map((o, i) => (i === q.correcta ? `*${o}` : o))].join(' | ')).join('\n')
 }

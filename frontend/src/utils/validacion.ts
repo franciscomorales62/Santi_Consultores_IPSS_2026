@@ -15,6 +15,7 @@ export const clave = {
 export function estaVacio(campo: Campo, valor: ValorCampo | undefined): boolean {
   if (valor === undefined || valor === null || valor === '') return true
   if (Array.isArray(valor)) return valor.length === 0
+  if (campo.tipo === 'prueba' && typeof valor === 'object') return Object.keys(valor as object).length === 0
   if (campo.tipo === 'sna' && typeof valor === 'object') {
     const r = valor as Record<string, Respuesta>
     return (campo.items ?? []).some((item) => !r[item])
@@ -31,6 +32,10 @@ function validarSimple(campo: Campo, valor: ValorCampo | undefined): string | nu
     if (Number.isNaN(n)) return 'Debe ser un número'
     if (campo.min !== undefined && n < campo.min) return `Mínimo ${campo.min}`
     if (campo.max !== undefined && n > campo.max) return `Máximo ${campo.max}`
+  }
+  if (campo.tipo === 'prueba' && !estaVacio(campo, valor)) {
+    const r = (valor && typeof valor === 'object' && !Array.isArray(valor) ? valor : {}) as Record<string, string>
+    if (Object.values(r).filter((x) => x !== '' && x !== undefined).length < (campo.preguntas ?? []).length) return 'Responde todas las preguntas'
   }
   if ((campo.tipo === 'foto' || campo.tipo === 'escaneo') && campo.min_fotos && !estaVacio(campo, valor)) {
     const n = Array.isArray(valor) ? valor.length : 0

@@ -8,7 +8,7 @@ import { FormularioFormato } from '../components/FormularioFormato'
 import { useCarga } from '../hooks/useCarga'
 import type { Campo, Captura, Carpeta, EstadoFormato, Formato, Frecuencia, TipoCampo, Trabajador } from '../types'
 import {
-  crearCampo, lineas, moverCampo, NOMBRE_TIPO, TIPOS_COLUMNA, validarConfiguracion, versionActual,
+  crearCampo, lineas, moverCampo, NOMBRE_TIPO, preguntasATexto, preguntasDesdeTexto, TIPOS_COLUMNA, validarConfiguracion, versionActual,
 } from '../utils/constructor'
 import { NOMBRE_DEPTO } from '../utils/documentos'
 import { NOMBRE_CAPTURA, NOMBRE_ESTADO_FORMATO, NOMBRE_FRECUENCIA } from '../utils/formatos'
@@ -47,6 +47,20 @@ function EditorCampo({ campo, onCambio, esColumna = false }: { campo: Campo; onC
           <label htmlFor={`${pre}-op`}>Opciones (una por línea)</label>
           <textarea id={`${pre}-op`} rows={3} value={lineas.aTexto(campo.opciones)} onChange={(e) => set({ opciones: e.target.value.split('\n') })} onBlur={(e) => set({ opciones: lineas.aLista(e.target.value) })} />
         </div>
+      )}
+      {campo.tipo === 'prueba' && (
+        <>
+          <div className="campo">
+            <label htmlFor={`${pre}-preg`}>Preguntas (una por línea: Pregunta | *Correcta | Otra | Otra)</label>
+            <textarea id={`${pre}-preg`} rows={4} defaultValue={preguntasATexto(campo.preguntas)}
+              onBlur={(e) => set({ preguntas: preguntasDesdeTexto(e.target.value) })} />
+          </div>
+          <div className="campo">
+            <label htmlFor={`${pre}-min`}>Puntaje mínimo para aprobar (%)</label>
+            <input id={`${pre}-min`} type="number" min={1} max={100} value={campo.puntaje_minimo ?? 70}
+              onChange={(e) => set({ puntaje_minimo: Number(e.target.value) })} />
+          </div>
+        </>
       )}
       {campo.tipo === 'sna' && (
         <>

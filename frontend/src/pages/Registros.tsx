@@ -3,7 +3,8 @@ import { useApi } from '../api/ApiContext'
 import { useUsuario } from '../auth/AuthContext'
 import { puedeValidar } from '../auth/permissions'
 import { useCarga } from '../hooks/useCarga'
-import type { EstadoRegistro, Registro } from '../types'
+import type { EstadoRegistro, Registro, RegistroDetalle } from '../types'
+import { DetalleRegistro } from '../components/DetalleRegistro'
 import { NOMBRE_ESTADO_REGISTRO } from '../utils/formatos'
 
 /** Bandeja de revisión (pauta, etapa 4): aprobar o rechazar registros con motivo. */
@@ -16,6 +17,16 @@ export function Registros() {
   const [motivo, setMotivo] = useState('')
   const [errorAccion, setErrorAccion] = useState<string | null>(null)
   const validador = puedeValidar(usuario.rol)
+  const [detalle, setDetalle] = useState<RegistroDetalle | null>(null)
+
+  async function verDetalle(id: number) {
+    setErrorAccion(null)
+    try {
+      setDetalle(await api.obtenerRegistro(id))
+    } catch (e) {
+      setErrorAccion((e as Error).message)
+    }
+  }
 
   async function validar(r: Registro, estado: Exclude<EstadoRegistro, 'ENVIADO'>) {
     setErrorAccion(null)
@@ -32,7 +43,8 @@ export function Registros() {
   if (cargando) return <p className="cargando">Cargando…</p>
   if (error) return <p className="error">{error}</p>
   const [registros, formatos] = datos!
-  const lista = [...registros].reverse()
+  // H-24: más recientes primero (ordenado aquí, sin depender del orden del servidor).
+  const lista = [...registros].sort((a, b) => (b.creado ?? '').localeCompare(a.creado ?? '') || b.id - a.id)
 
   return (
     <section>
@@ -52,6 +64,12 @@ export function Registros() {
                 </div>
                 <span className={`badge reg-${r.estado.toLowerCase()}`}>{NOMBRE_ESTADO_REGISTRO[r.estado]}</span>
               </div>
+              <div className="acciones">
+                <button className="btn btn-sec btn-chico" onClick={() => (detalle?.id === r.id ? setDetalle(null) : verDetalle(r.id))}>
+                  {detalle?.id === r.id ? 'Ocultar detalle' : 'Ver detalle'}
+                </button>
+              </div>
+              {detalle?.id === r.id && <DetalleRegistro registro={detalle} />}
               {validador && r.estado === 'ENVIADO' && (
                 rechazando === r.id ? (
                   <div className="rechazo">

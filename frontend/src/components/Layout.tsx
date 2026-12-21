@@ -1,4 +1,7 @@
+import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { useApi } from '../api/ApiContext'
+import { alCambiarCola, listarPendientes, sincronizar } from '../utils/colaSinConexion'
 import { LogoMarca } from './Iconos'
 import { useAuth, useUsuario } from '../auth/AuthContext'
 import { NOMBRE_ROL, puedeVer, seccionInicial, type Seccion } from '../auth/permissions'
@@ -14,8 +17,34 @@ const MENU: { seccion: Seccion; ruta: string; texto: string }[] = [
   { seccion: 'documentos', ruta: '/documentos', texto: 'Documentos' },
   { seccion: 'requisitos', ruta: '/requisitos', texto: 'Requisitos y alertas' },
   { seccion: 'calendario', ruta: '/calendario', texto: 'Calendario' },
+  { seccion: 'cierre', ruta: '/cierre', texto: 'Cierre diario' },
+  { seccion: 'faenas', ruta: '/faenas', texto: 'Faenas y nómina' },
   { seccion: 'bitacora', ruta: '/bitacora', texto: 'Bitácora' },
 ]
+
+/** RF_16: muestra los registros guardados sin conexión y los envía al volver la señal. */
+function IndicadorCola() {
+  const api = useApi()
+  const [pendientes, setPendientes] = useState(0)
+  const [enLinea, setEnLinea] = useState(typeof navigator === 'undefined' ? true : navigator.onLine !== false)
+  useEffect(() => {
+    const contar = () => { listarPendientes().then((l) => setPendientes(l.length)).catch(() => undefined) }
+    const alVolver = () => { setEnLinea(true); sincronizar(api).finally(contar) }
+    const alPerder = () => setEnLinea(false)
+    contar()
+    if (navigator.onLine !== false) sincronizar(api).finally(contar)
+    const quitar = alCambiarCola(contar)
+    window.addEventListener('online', alVolver)
+    window.addEventListener('offline', alPerder)
+    return () => { quitar(); window.removeEventListener('online', alVolver); window.removeEventListener('offline', alPerder) }
+  }, [api])
+  if (enLinea && pendientes === 0) return null
+  return (
+    <span className="chip-cola" role="status" title="Registros guardados en este dispositivo">
+      {enLinea ? '' : 'Sin conexión · '}{pendientes ? `${pendientes} sin enviar` : 'los registros se guardan en el dispositivo'}
+    </span>
+  )
+}
 
 export function Layout() {
   const usuario = useUsuario()
@@ -46,6 +75,7 @@ export function Layout() {
           <LogoMarca variante="azul" />
           <span className="marca-app">SantiApp</span>
           {MODO_DEMO && <span className="chip-demo">Datos de prueba</span>}
+          <IndicadorCola />
         </div>
         <nav className="menu" aria-label="Principal">
           {MENU.filter((m) => puedeVer(usuario.rol, m.seccion)).map((m) => (

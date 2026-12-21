@@ -21,12 +21,16 @@ import { Usuarios } from './pages/Usuarios'
 import { Requisitos } from './pages/Requisitos'
 import { Calendario } from './pages/Calendario'
 import { Bitacora } from './pages/Bitacora'
+import { RestablecerClave } from './pages/RestablecerClave'
+import { Faenas } from './pages/Faenas'
+import { CierreDiario } from './pages/CierreDiario'
 
 export function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/recuperar" element={<RecuperarClave />} />
+      <Route path="/restablecer" element={<RestablecerClave />} />
       <Route path="/cambiar-clave" element={<CambiarClave />} />
       <Route path="/elegir-empresa" element={<ElegirEmpresa />} />
       <Route element={<RutaProtegida><Layout /></RutaProtegida>}>
@@ -41,6 +45,8 @@ export function AppRoutes() {
         <Route path="/documentos" element={<RutaProtegida seccion="documentos"><Documentos /></RutaProtegida>} />
         <Route path="/requisitos" element={<RutaProtegida seccion="requisitos"><Requisitos /></RutaProtegida>} />
         <Route path="/calendario" element={<RutaProtegida seccion="calendario"><Calendario /></RutaProtegida>} />
+        <Route path="/faenas" element={<RutaProtegida seccion="faenas"><Faenas /></RutaProtegida>} />
+        <Route path="/cierre" element={<RutaProtegida seccion="cierre"><CierreDiario /></RutaProtegida>} />
         <Route path="/bitacora" element={<RutaProtegida seccion="bitacora"><Bitacora /></RutaProtegida>} />
         <Route path="/sin-permiso" element={<section><h1>Sin permiso</h1><p>Tu rol no tiene acceso a esta sección.</p><Link to="/login">Volver</Link></section>} />
       </Route>

@@ -68,6 +68,26 @@ function Control({ campo, valor, onCambio, nomina, idHtml, etiqueta }: {
     case 'adjunto':
     case 'escaneo':
       return <FotoInput valor={(Array.isArray(valor) ? valor : []) as string[]} onCambio={onCambio} etiqueta={etiqueta} modo={campo.tipo} />
+    case 'prueba': {
+      const r = (valor && typeof valor === 'object' && !Array.isArray(valor) ? valor : {}) as Record<string, string>
+      return (
+        <div className="prueba" id={idHtml}>
+          {(campo.preguntas ?? []).map((q, i) => (
+            <fieldset key={i} className="prueba-pregunta">
+              <legend><b>{i + 1}.</b> {q.texto}</legend>
+              {q.opciones.map((o, j) => (
+                <label key={j} className={`check-op ${r[String(i)] === String(j) ? 'activo' : ''}`}>
+                  <input type="radio" name={`${idHtml}-${i}`} checked={r[String(i)] === String(j)}
+                    onChange={() => onCambio({ ...r, [String(i)]: String(j) } as unknown as ValorCampo)} />
+                  {o}
+                </label>
+              ))}
+            </fieldset>
+          ))}
+          <p className="ayuda">Puntaje mínimo para aprobar: {campo.puntaje_minimo ?? 70} %. El resultado lo calcula el servidor.</p>
+        </div>
+      )
+    }
     case 'firma':
       return <FirmaPad valor={(valor as string) || null} onCambio={onCambio} etiqueta={etiqueta} />
     default:

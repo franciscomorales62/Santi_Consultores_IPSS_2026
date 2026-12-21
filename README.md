@@ -49,9 +49,11 @@ Se ingresa solo con correo y contraseña.
 ## Pruebas
 
 ```bash
-cd backend && python manage.py test usuarios operacion     # 179 pruebas · cobertura 92 %
-cd frontend && npm test                                    # 176 pruebas · casos CP por requerimiento
+cd backend && python manage.py test usuarios operacion     # 216 pruebas · cobertura 95 %
+cd frontend && npm test                                    # 191 pruebas · casos CP por requerimiento · 83,6 % de líneas
 ```
+
+Pruebas de punta a punta contra Django real (no el mock), en `docs/pruebas/e2e/`: 15 de 15 verificaciones correctas, incluida la firma en un celular de 360 px y el modo sin conexión (`e2e_terreno_movil.txt`, `e2e_administracion.txt`). Cierre del informe de brechas: `docs/CIERRE_EA3.md`.
 
 Evidencias en `docs/pruebas/evidencias/`: ejecución y cobertura del backend, y la prueba de integración de punta a punta (`integracion_frontend_backend.txt`, 18 de 18 flujos correctos con el frontend conectado a Django).
 

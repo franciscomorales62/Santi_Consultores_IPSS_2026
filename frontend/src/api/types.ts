@@ -3,6 +3,7 @@ import type {
   Campo, Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, EstadoFormato, EstadoRegistro, Formato, Registro,
   ObservacionInput, OpcionEmpresa, RegistroInput, Servicio, Sesion, Trabajador, Usuario,
   Alerta, EntradaBitacora, EventoCalendario, Requisito, RequisitoInput, TareaProgramada, TareaProgramadaInput,
+  Asignacion, EstadoCierre, CierreDiario, FilaCumplimiento, FiltrosBitacora, RegistroDetalle, ServicioInput, TrabajadorInput,
 } from '../types'
 
 /** Datos editables de un formato (la configuración de campos va aparte, como versión). */
@@ -86,6 +87,29 @@ export interface ApiService {
   programarTarea(datos: TareaProgramadaInput): Promise<TareaProgramada>
   eliminarTareaProgramada(id: number): Promise<void>
   calendario(desde: string, hasta: string): Promise<EventoCalendario[]>
+
+  // Cierre EA3 (informe de brechas)
+  /** H-19: cierre de sesión en el servidor (revoca el refresh). Opcional: el mock no lo necesita. */
+  salir?(refresh: string): Promise<void>
+  /** H-04: completar la recuperación con el enlace del correo. */
+  verificarSolicitud(solicitud: string): Promise<void>
+  restablecerClave(solicitud: string, clave: string): Promise<void>
+  /** H-08 / RF_13 CA1: faenas y nómina administrables desde la plataforma. */
+  crearServicio(datos: ServicioInput): Promise<Servicio>
+  actualizarServicio(id: number, datos: Partial<ServicioInput>): Promise<Servicio>
+  crearTrabajador(datos: TrabajadorInput): Promise<Trabajador>
+  listarAsignaciones(): Promise<Asignacion[]>
+  asignarServicio(usuarioId: number, servicioId: number): Promise<Asignacion>
+  quitarAsignacion(id: number): Promise<void>
+  /** H-10: detalle del registro (valores, firmas, fotos) para el validador. */
+  obtenerRegistro(id: number): Promise<RegistroDetalle>
+  /** RF_11: cumplimiento calculado en el servidor. */
+  cumplimiento(nivel: 'empresa' | 'faena' | 'departamento'): Promise<FilaCumplimiento[]>
+  /** RF_14: cierre diario de faena. */
+  estadoCierre(servicioId: number, fecha?: string): Promise<EstadoCierre>
+  cerrarDia(servicioId: number, estado: CierreDiario['estado'], observaciones: string, fecha?: string): Promise<CierreDiario>
+  /** RF_12 CA2: bitácora filtrada por usuario y fechas. */
+  buscarBitacora(filtros: FiltrosBitacora): Promise<EntradaBitacora[]>
 }
 
 export class ApiError extends Error {

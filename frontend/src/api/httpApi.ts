@@ -4,6 +4,7 @@ import type {
   Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, Formato, Registro, ResumenCarga, Rol, Servicio, Sesion,
   Trabajador, Usuario, UsuarioInput,
   Alerta, EntradaBitacora, EventoCalendario, Requisito, TareaProgramada,
+  Asignacion, CierreDiario, EstadoCierre, FilaCumplimiento, RegistroDetalle,
 } from '../types'
 import { formatearRut } from '../utils/rut'
 
@@ -268,5 +269,22 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
     eliminarTareaProgramada: (id) => pedir<void>(`/tareas-programadas/${id}/`, { method: 'DELETE' }),
     calendario: (desde, hasta) => pedir<EventoCalendario[]>(`/calendario/?desde=${desde}&hasta=${hasta}`),
     validarRegistro: (id, estado, motivo) => post<Registro>(`/registros/${id}/validacion/`, { estado, motivo }),
+
+    salir: (refresh) => post<void>('/auth/salir/', { refresh }),
+    verificarSolicitud: (solicitud) => post<void>('/auth/verificar-restablecimiento/', { solicitud }),
+    restablecerClave: (solicitud, clave) => post<void>('/auth/restablecer/', { solicitud, password: clave }),
+    crearServicio: (datos) => post<Servicio>('/servicios/', datos),
+    actualizarServicio: (id, datos) => post<Servicio>(`/servicios/${id}/`, datos, 'PATCH'),
+    crearTrabajador: (datos) => post<Trabajador>('/trabajadores/', datos),
+    listarAsignaciones: () => pedir<Asignacion[]>('/asignaciones/'),
+    asignarServicio: (usuarioId, servicioId) => post<Asignacion>('/asignaciones/', { usuario_id: usuarioId, servicio_id: servicioId }),
+    quitarAsignacion: (id) => pedir<void>(`/asignaciones/${id}/`, { method: 'DELETE' }),
+    obtenerRegistro: (id) => pedir<RegistroDetalle>(`/registros/${id}/`),
+    cumplimiento: (nivel) => pedir<FilaCumplimiento[]>(`/cumplimiento/?nivel=${nivel}`),
+    estadoCierre: (servicioId, fecha) => pedir<EstadoCierre>(`/cierres/?servicio=${servicioId}${fecha ? `&fecha=${fecha}` : ''}`),
+    cerrarDia: (servicioId, estado, observaciones, fecha) =>
+      post<CierreDiario>('/cierres/', { servicio_id: servicioId, estado, observaciones, ...(fecha ? { fecha } : {}) }),
+    buscarBitacora: (f) => pedir<EntradaBitacora[]>(`/bitacora/?${new URLSearchParams(
+      Object.entries(f).filter(([, v]) => v) as [string, string][]).toString()}`),
   }
 }

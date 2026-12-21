@@ -8,6 +8,7 @@ import type { DatosAutomaticos, Formato, Registro, Servicio, Trabajador, ValorCa
 import { versionActual } from '../utils/constructor'
 import { horaActual, hoyIso } from '../utils/formatos'
 import { resultadoChecklist, validarRegistro, valoresIniciales, type Errores, type Valores } from '../utils/validacion'
+import { encolar, esErrorDeRed, nuevoIdCliente } from '../utils/colaSinConexion'
 
 function dispositivo(): string {
   const ua = navigator.userAgent
@@ -33,6 +34,9 @@ function obtenerGps(): Promise<string | null> {
 }
 
 function Llenado({ formato, nomina, servicio }: { formato: Formato; nomina: Trabajador[]; servicio?: Servicio }) {
+  const [sinConexion, setSinConexion] = useState(false)
+  // RF_16: un identificador por registro; si se reintenta o se sincroniza después, el servidor no lo duplica.
+  const [idCliente] = useState(nuevoIdCliente)
   const api = useApi()
   const usuario = useUsuario()
   const version = versionActual(formato)!
@@ -63,16 +67,39 @@ function Llenado({ formato, nomina, servicio }: { formato: Formato; nomina: Trab
         fecha: hoyIso(ahora), hora: horaActual(ahora), usuario: usuario.nombre,
         dispositivo: dispositivo(), version_formato: version.version, gps: await obtenerGps(),
       }
-      const r = await api.crearRegistro({
+      const datos = {
         formato_id: formato.id, codigo: formato.codigo, version: version.version, empresa_id: usuario.empresa_id ?? 0,
-        servicio_id: usuario.servicio_id ?? 0, usuario_id: usuario.id, valores, automaticos,
-      })
-      setGuardado(r)
+        // H-03: la faena elegida (o la asignada); sin faena el servidor usa la única asignada.
+        servicio_id: servicio?.id ?? 0, usuario_id: usuario.id, valores, automaticos, id_cliente: idCliente,
+      }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        await encolar(datos)
+        setSinConexion(true)
+        return
+      }
+      try {
+        setGuardado(await api.crearRegistro(datos))
+      } catch (err) {
+        if (!esErrorDeRed(err)) throw err
+        await encolar(datos)
+        setSinConexion(true)
+      }
     } catch (err) {
       setErrorApi((err as Error).message)
     } finally {
       setEnviando(false)
     }
+  }
+
+  if (sinConexion) {
+    return (
+      <div className="tarjeta exito" role="status">
+        <h2>Guardado sin conexión</h2>
+        <p>{formato.codigo} quedó guardado en este dispositivo con la fecha y hora de hoy. Se enviará solo cuando vuelva la señal.</p>
+        <p className="ayuda">Puedes ver los registros pendientes en el indicador «Sin enviar» del menú.</p>
+        <Link to="/tareas" className="btn">Volver a mis tareas</Link>
+      </div>
+    )
   }
 
   if (guardado) {
@@ -84,6 +111,11 @@ function Llenado({ formato, nomina, servicio }: { formato: Formato; nomina: Trab
         <h2>Registro enviado</h2>
         <p>{formato.codigo} v{guardado.version} quedó guardado en la carpeta y pasa a revisión de: {formato.valida || 'el validador'}.</p>
         {resultado && <p className={`resultado resultado-${resultado.toLowerCase()}`}>Resultado del check-list: {resultado.replace('_', ' ')}</p>}
+        {Object.entries(guardado.resultado ?? {}).map(([id, r]) => (
+          <p key={id} className={`resultado ${r.aprobado ? 'resultado-apto' : 'resultado-no_apto'}`}>
+            Prueba: {r.puntaje} % ({r.correctas} de {r.total}) · {r.aprobado ? 'Aprobada' : 'Reprobada: queda reinducción pendiente'}
+          </p>
+        ))}
         <dl className="automaticos">
           <dt>Fecha</dt><dd>{guardado.automaticos.fecha} {guardado.automaticos.hora}</dd>
           <dt>Registrado por</dt><dd>{guardado.automaticos.usuario}</dd>
@@ -127,20 +159,35 @@ export function LlenarFormato() {
   const api = useApi()
   const usuario = useUsuario()
   const cargar = useCallback(
-    () => Promise.all([
-      api.listarFormatos(),
-      api.listarTrabajadores(usuario, usuario.servicio_id ?? undefined),
-      api.listarServicios(usuario),
-    ]),
+    () => Promise.all([api.listarFormatos(), api.listarTrabajadores(usuario), api.listarServicios(usuario)]),
     [api, usuario],
   )
   const { datos, error, cargando } = useCarga(cargar)
+  const [elegida, setElegida] = useState<number | null>(null)
   if (cargando) return <p className="cargando">Cargando…</p>
   if (error) return <p className="error">{error}</p>
-  const [formatos, nomina, servicios] = datos!
+  const [formatos, nominaTotal, servicios] = datos!
   const formato = formatos.find((f) => f.id === Number(id))
   if (!formato || formato.estado !== 'PUBLICADO' || !versionActual(formato)) {
     return <section><h1>Formato no disponible</h1><p>Este formato no está publicado.</p><Link to="/tareas">Volver</Link></section>
   }
-  return <Llenado formato={formato} nomina={nomina} servicio={servicios.find((s) => s.id === usuario.servicio_id)} />
+  // H-03: la faena es la asignada; si hay varias (o ninguna asignada), se elige antes de llenar.
+  const propias = usuario.servicios_ids?.length ? servicios.filter((s) => usuario.servicios_ids!.includes(s.id)) : servicios
+  const servicioId = elegida ?? usuario.servicio_id ?? (propias.length === 1 ? propias[0].id : null)
+  const servicio = servicios.find((s) => s.id === servicioId)
+  const nomina = servicio ? nominaTotal.filter((t) => t.servicio_id === servicio.id) : nominaTotal
+  return (
+    <>
+      {propias.length > 1 && (
+        <div className="campo selector-faena">
+          <label htmlFor="faena">Faena</label>
+          <select id="faena" value={servicioId ?? ''} onChange={(e) => setElegida(Number(e.target.value) || null)}>
+            <option value="">Selecciona la faena…</option>
+            {propias.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
+          </select>
+        </div>
+      )}
+      <Llenado key={servicioId ?? 0} formato={formato} nomina={nomina} servicio={servicio} />
+    </>
+  )
 }

@@ -1,0 +1,7 @@
+OK  Faena asignada visible en el encabezado (H-03) 
+OK  Aceptar deshabilitado sin trazo (H-01) 
+OK  El trazo queda donde se dibujó en un celular de 360 px (H-02) (1442 px de tinta en la franja inferior)
+OK  Registro enviado al backend real 
+OK  Sin señal: queda guardado en el dispositivo (RF_16) 
+OK  Indicador de pendientes visible 
+OK  Al volver la señal se sincroniza solo 

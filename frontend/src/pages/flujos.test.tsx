@@ -2,6 +2,7 @@ import { screen, within } from '@testing-library/react'
 import { ingresar } from '../test/login'
 import { renderApp } from '../test/renderApp'
 import { crearMockApi } from '../api/mock/mockApi'
+import { dibujarFirma } from '../test/firma'
 
 
 const foto = () => new File(['x'], 'foto.png', { type: 'image/png' })
@@ -27,6 +28,7 @@ describe('Etapa 3 · el supervisor llena la charla diaria (SC-PRP-CHA-01)', () =
     await user.selectOptions(screen.getByLabelText('Trabajador 1'), screen.getByRole('option', { name: /Pedro Rojas/ }))
     const fila = screen.getByLabelText('Trabajador 1').closest('.tabla-fila') as HTMLElement
     await user.click(within(fila).getByRole('button', { name: /Firmar/ }))
+    dibujarFirma(fila)
     await user.click(within(fila).getByRole('button', { name: 'Aceptar firma' }))
     expect(within(fila).getByAltText('Firma: Firma 1')).toBeInTheDocument()
 
@@ -35,6 +37,7 @@ describe('Etapa 3 · el supervisor llena la charla diaria (SC-PRP-CHA-01)', () =
 
     const firmaSup = screen.getByText('Firma del supervisor').closest('fieldset') as HTMLElement
     await user.click(within(firmaSup).getByRole('button', { name: /Firmar/ }))
+    dibujarFirma(firmaSup)
     await user.click(within(firmaSup).getByRole('button', { name: 'Aceptar firma' }))
 
     await user.click(screen.getByRole('button', { name: 'Enviar registro' }))
@@ -191,7 +194,8 @@ describe('Etapa 2 · el administrador arma un formato sin programar (regla de or
   it('pausar un formato lo saca de las tareas; el supervisor no entra al constructor', async () => {
     const api = crearMockApi(0)
     renderApp('/formatos/1', api)
-    const user = await ingresar('admin@andinos.cl')
+    // H-05: los formatos son comunes; solo el super administrador los pausa o retira.
+    const user = await ingresar('admin@santi.cl')
     await user.click(await screen.findByRole('link', { name: 'Formatos' }))
     await user.click(await screen.findByRole('link', { name: 'Charla diaria de 5 minutos' }))
     await user.click(await screen.findByRole('button', { name: 'Pausar' }))

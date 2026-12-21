@@ -4,6 +4,7 @@
  * con la API de datos de prueba. La tabla de casos del informe se genera desde estos nombres.
  */
 import { fireEvent, screen, within } from '@testing-library/react'
+import { dibujarFirma } from './firma'
 import userEvent from '@testing-library/user-event'
 import { ingresar } from './login'
 import { crearMockApi } from '../api/mock/mockApi'
@@ -66,10 +67,10 @@ describe('RF_01 · Autenticación de usuarios', () => {
 
 describe('RF_02 · Control de acceso por roles', () => {
   const casos: [string, string[]][] = [
-    ['admin@santi.cl', ['Cumplimiento', 'Formatos', 'Registros', 'Clientes', 'Usuarios', 'Documentos', 'Requisitos y alertas', 'Calendario', 'Bitácora']],
-    ['admin@andinos.cl', ['Cumplimiento', 'Formatos', 'Registros', 'Usuarios', 'Documentos', 'Requisitos y alertas', 'Calendario', 'Bitácora']],
-    ['supervisor@andinos.cl', ['Tareas del día', 'Cumplimiento', 'Registros', 'Documentos', 'Calendario']],
-    ['prevencion@andinos.cl', ['Tareas del día', 'Cumplimiento', 'Registros', 'Documentos', 'Requisitos y alertas', 'Calendario']],
+    ['admin@santi.cl', ['Cumplimiento', 'Formatos', 'Registros', 'Clientes', 'Usuarios', 'Documentos', 'Requisitos y alertas', 'Calendario', 'Cierre diario', 'Faenas y nómina', 'Bitácora']],
+    ['admin@andinos.cl', ['Cumplimiento', 'Formatos', 'Registros', 'Usuarios', 'Documentos', 'Requisitos y alertas', 'Calendario', 'Cierre diario', 'Faenas y nómina', 'Bitácora']],
+    ['supervisor@andinos.cl', ['Tareas del día', 'Cumplimiento', 'Registros', 'Documentos', 'Calendario', 'Cierre diario']],
+    ['prevencion@andinos.cl', ['Tareas del día', 'Cumplimiento', 'Registros', 'Documentos', 'Requisitos y alertas', 'Calendario', 'Cierre diario']],
     ['trabajador@andinos.cl', ['Documentos']],
     ['revisor@andinos.cl', ['Cumplimiento', 'Documentos', 'Requisitos y alertas', 'Bitácora']],
   ]
@@ -353,6 +354,9 @@ describe('RF_10 · Firma en terreno', () => {
     const firma = screen.getByText('Firma del supervisor').closest('fieldset') as HTMLElement
     expect(within(firma).getByText('Falta la firma')).toBeInTheDocument()
     await user.click(within(firma).getByRole('button', { name: /Firmar/ }))
+    // H-01: sin trazo, "Aceptar firma" está deshabilitado.
+    expect(within(firma).getByRole('button', { name: 'Aceptar firma' })).toBeDisabled()
+    dibujarFirma(firma)
     await user.click(within(firma).getByRole('button', { name: 'Aceptar firma' }))
     expect(within(firma).getByAltText('Firma: Firma del supervisor')).toBeInTheDocument()
   })

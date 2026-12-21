@@ -1,7 +1,7 @@
 // Matriz de permisos por rol (RF_02), según la pauta SC-PAU-APP-01, sección 4.
 import type { Rol, Usuario } from '../types'
 
-export type Seccion = 'tareas' | 'dashboard' | 'formatos' | 'registros' | 'empresas' | 'usuarios' | 'documentos' | 'requisitos' | 'calendario' | 'bitacora'
+export type Seccion = 'tareas' | 'dashboard' | 'formatos' | 'registros' | 'empresas' | 'usuarios' | 'documentos' | 'requisitos' | 'calendario' | 'bitacora' | 'faenas' | 'cierre'
 
 export const NOMBRE_ROL: Record<Rol, string> = {
   SUPER_ADMIN: 'Super administrador',
@@ -13,10 +13,10 @@ export const NOMBRE_ROL: Record<Rol, string> = {
 }
 
 export const PERMISOS: Record<Rol, Seccion[]> = {
-  SUPER_ADMIN: ['dashboard', 'formatos', 'registros', 'empresas', 'usuarios', 'documentos', 'requisitos', 'calendario', 'bitacora'],
-  ADMIN_CLIENTE: ['dashboard', 'formatos', 'registros', 'usuarios', 'documentos', 'requisitos', 'calendario', 'bitacora'],
-  SUPERVISOR: ['tareas', 'dashboard', 'registros', 'documentos', 'calendario'],
-  PREVENCIONISTA: ['tareas', 'dashboard', 'registros', 'documentos', 'requisitos', 'calendario'],
+  SUPER_ADMIN: ['dashboard', 'formatos', 'registros', 'empresas', 'usuarios', 'faenas', 'documentos', 'requisitos', 'calendario', 'cierre', 'bitacora'],
+  ADMIN_CLIENTE: ['dashboard', 'formatos', 'registros', 'usuarios', 'faenas', 'documentos', 'requisitos', 'calendario', 'cierre', 'bitacora'],
+  SUPERVISOR: ['tareas', 'dashboard', 'registros', 'documentos', 'calendario', 'cierre'],
+  PREVENCIONISTA: ['tareas', 'dashboard', 'registros', 'documentos', 'requisitos', 'calendario', 'cierre'],
   TRABAJADOR: ['documentos'],
   REVISOR: ['dashboard', 'documentos', 'requisitos', 'bitacora'],
 }
@@ -30,9 +30,9 @@ export function puedeAccederEmpresa(usuario: Usuario, empresaId: number): boolea
   return usuario.rol === 'SUPER_ADMIN' || usuario.empresa_id === empresaId
 }
 
-/** Solo los administradores modifican formatos (crear, versionar, publicar). */
+/** H-05: los formatos son comunes a todas las empresas; solo Santi Consultores (super administrador) los modifica. */
 export function puedeEditarFormatos(rol: Rol): boolean {
-  return rol === 'SUPER_ADMIN' || rol === 'ADMIN_CLIENTE'
+  return rol === 'SUPER_ADMIN'
 }
 
 /** Quién puede validar registros (bandeja de revisión). */
@@ -79,4 +79,9 @@ export function puedeDefinirRequisitos(rol: Rol): boolean {
 /** RF_13: quién programa tareas en el calendario de faena. */
 export function puedeProgramarTareas(rol: Rol): boolean {
   return rol === 'SUPER_ADMIN' || rol === 'ADMIN_CLIENTE' || rol === 'PREVENCIONISTA'
+}
+
+/** H-08: quién crea faenas, nómina y asigna personal a faenas. */
+export function puedeGestionarFaenas(rol: Rol): boolean {
+  return rol === 'SUPER_ADMIN' || rol === 'ADMIN_CLIENTE'
 }

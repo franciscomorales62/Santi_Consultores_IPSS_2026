@@ -2,7 +2,7 @@ import type { ApiService } from '../types'
 import { ApiError, datosDeFormato } from '../types'
 import type {
   Alerta, Carpeta, Documento, Empresa, EmpresaInput, EntradaBitacora, EventoCalendario, Formato, Registro, Requisito, TareaProgramada, Usuario,
-  UsuarioInput,
+  UsuarioInput, Asignacion, CierreDiario, FilaCumplimiento, Servicio, Trabajador,
 } from '../../types'
 import {
   puedeAccederEmpresa, puedeCargarDocumentos, puedeGestionarCarpetas, puedeGestionarUsuarios, puedeObservar, rolesAsignables,
@@ -40,6 +40,11 @@ export function crearMockApi(retardoMs = 250): ApiService {
   const documentos: Documento[] = documentosIniciales()
   let formatos: Formato[] = formatosIniciales()
   let registros: Registro[] = []
+  // Copias editables (H-08: faenas y nómina se administran desde la plataforma).
+  const servicios = serviciosIniciales.map((x) => ({ ...x }))
+  const trabajadores = trabajadoresIniciales.map((x) => ({ ...x }))
+  const asignaciones: Asignacion[] = []
+  const cierres: CierreDiario[] = []
 
   // RF_07, RF_12 y RF_13 (datos de la demo sin backend)
   const usuarioActual = () => usuarios.find((u) => u.id === sesionActual) ?? usuarios[0]
@@ -50,7 +55,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
     return d.toISOString().slice(0, 10)
   }
   const lunes = (() => { const d = new Date(); const dia = (d.getDay() + 6) % 7; return sumarDias(d.toISOString().slice(0, 10), -dia) })()
-  const empresaDeServicio = (id: number) => serviciosIniciales.find((s) => s.id === id)?.empresa_id ?? -1
+  const empresaDeServicio = (id: number) => servicios.find((s) => s.id === id)?.empresa_id ?? -1
   const ocurreEl = (t: TareaProgramada, dia: string) => {
     if (dia < t.fecha_inicio || (t.fecha_fin && dia > t.fecha_fin)) return false
     if (t.frecuencia === 'UNICA') return dia === t.fecha_inicio
@@ -216,7 +221,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
     },
 
     async listarServicios(usuario) {
-      return esperar(serviciosIniciales.filter((s) => puedeAccederEmpresa(usuario, s.empresa_id)))
+      return esperar(servicios.filter((s) => puedeAccederEmpresa(usuario, s.empresa_id)))
     },
 
     async listarUsuarios(usuario) {
@@ -242,7 +247,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
 
     async listarTrabajadores(usuario, servicioId) {
       return esperar(
-        trabajadoresIniciales.filter(
+        trabajadores.filter(
           (t) => puedeAccederEmpresa(usuario, t.empresa_id) && (!servicioId || t.servicio_id === servicioId),
         ),
       )
@@ -391,7 +396,11 @@ export function crearMockApi(retardoMs = 250): ApiService {
       const errores = validarValores(version.campos, datos.valores)
       if (Object.keys(errores).length) throw new ApiError('El registro tiene campos incompletos', 400)
 
-      const registro: Registro = { ...datos, id: registros.length + 1, estado: 'ENVIADO' }
+      if (datos.id_cliente) {
+        const previo = registros.find((r) => r.id_cliente === datos.id_cliente)
+        if (previo) return esperar(previo)
+      }
+      const registro: Registro = { ...datos, id: registros.length + 1, estado: 'ENVIADO', creado: new Date().toISOString() }
       registros = [...registros, registro]
       // El registro queda guardado en la carpeta del formato.
       const carpeta = carpetas.find((c) => c.id === f.carpeta_id)
@@ -454,7 +463,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
       for (const r of requisitos.filter((x) => x.activo && puedeAccederEmpresa(u, x.empresa_id)).map(conEstado)) {
         if (r.estado === 'FALTA') alertas.push({ tipo: 'FALTA', empresa_id: r.empresa_id, documento_id: null, titulo: r.nombre, fecha: null, detalle: `Exigido por ${r.mandante}; sin documento` })
       }
-      const orden = { VENCIDO: 0, FALTA: 1, OBSERVACION: 2, POR_VENCER: 3 }
+      const orden = { NEGATIVA: 0, NO_APTO: 0, VENCIDO: 1, FALTA: 2, OBSERVACION: 3, POR_VENCER: 4 }
       return esperar(alertas.sort((a, b) => orden[a.tipo] - orden[b.tipo] || (a.fecha ?? '').localeCompare(b.fecha ?? '')))
     },
     // RF_12
@@ -471,7 +480,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
     async programarTarea(datos) {
       const u = usuarioActual()
       if (!['SUPER_ADMIN', 'ADMIN_CLIENTE', 'PREVENCIONISTA'].includes(u.rol)) throw new ApiError('Tu rol no puede programar tareas', 403)
-      const servicio = serviciosIniciales.find((x) => x.id === datos.servicio_id)
+      const servicio = servicios.find((x) => x.id === datos.servicio_id)
       if (!servicio || !puedeAccederEmpresa(u, servicio.empresa_id)) throw new ApiError('Elige un servicio de tu empresa', 400)
       const f = formatos.find((x) => x.id === datos.formato_id && x.estado === 'PUBLICADO')
       if (!f) throw new ApiError('Elige un formato publicado', 400)
@@ -502,6 +511,112 @@ export function crearMockApi(retardoMs = 250): ApiService {
         }
       }
       return esperar(eventos)
+    },
+
+    // Cierre EA3
+    async verificarSolicitud(solicitud) {
+      if (!solicitud) throw new ApiError('El enlace no es válido o ya venció', 400)
+      return esperar(undefined)
+    },
+    async restablecerClave(solicitud, clave) {
+      if (!solicitud) throw new ApiError('El enlace no es válido o ya venció', 400)
+      if (clave.length < 8 || !/[a-zA-Z]/.test(clave) || !/\d/.test(clave)) throw new ApiError('La contraseña debe tener al menos 8 caracteres, con letras y números', 400)
+      return esperar(undefined)
+    },
+    async crearServicio(datos) {
+      const u = usuarioActual()
+      if (!['SUPER_ADMIN', 'ADMIN_CLIENTE'].includes(u.rol)) throw new ApiError('Solo los administradores gestionan faenas y nómina', 403)
+      if (!puedeAccederEmpresa(u, datos.empresa_id)) throw new ApiError('No tienes acceso a esa empresa', 403)
+      if (!datos.nombre.trim()) throw new ApiError('Indica el nombre de la faena', 400)
+      if (!datos.fecha_inicio) throw new ApiError('Indica la fecha de inicio', 400)
+      const s: Servicio = { ...datos, id: Math.max(0, ...servicios.map((x) => x.id)) + 1 }
+      servicios.push(s)
+      auditar('CREAR', 'faena', s.nombre, s.empresa_id)
+      return esperar(s)
+    },
+    async actualizarServicio(id, datos) {
+      const i = servicios.findIndex((x) => x.id === id)
+      if (i < 0) throw new ApiError('Faena no encontrada', 404)
+      servicios[i] = { ...servicios[i], ...datos }
+      return esperar(servicios[i])
+    },
+    async crearTrabajador(datos) {
+      const s = servicios.find((x) => x.id === datos.servicio_id)
+      if (!s) throw new ApiError('Elige una faena de tu empresa', 400)
+      if (!validarRut(datos.rut)) throw new ApiError('RUT no válido', 400)
+      if (trabajadores.some((t) => t.empresa_id === s.empresa_id && limpiarRut(t.rut) === limpiarRut(datos.rut))) {
+        throw new ApiError('Ya existe un trabajador con ese RUT en la empresa', 400)
+      }
+      const t: Trabajador = { ...datos, rut: formatearRut(datos.rut), empresa_id: s.empresa_id, id: Math.max(0, ...trabajadores.map((x) => x.id)) + 1 }
+      trabajadores.push(t)
+      return esperar(t)
+    },
+    async listarAsignaciones() {
+      return esperar(asignaciones.slice())
+    },
+    async asignarServicio(usuarioId, servicioId) {
+      const previa = asignaciones.find((a) => a.usuario_id === usuarioId && a.servicio_id === servicioId)
+      if (previa) return esperar(previa)
+      const a: Asignacion = { id: asignaciones.length + 1, usuario_id: usuarioId, servicio_id: servicioId,
+        usuario: usuarios.find((x) => x.id === usuarioId)?.nombre, servicio: servicios.find((x) => x.id === servicioId)?.nombre }
+      asignaciones.push(a)
+      return esperar(a)
+    },
+    async quitarAsignacion(id) {
+      const i = asignaciones.findIndex((a) => a.id === id)
+      if (i >= 0) asignaciones.splice(i, 1)
+      return esperar(undefined)
+    },
+    async obtenerRegistro(id) {
+      const r = registros.find((x) => x.id === id)
+      if (!r) throw new ApiError('Registro no encontrado', 404)
+      const f = buscarFormato(r.formato_id)
+      return esperar({ ...r, formato: f.nombre, campos: f.versiones.find((v) => v.version === r.version)?.campos ?? [],
+        servicio: servicios.find((s) => s.id === r.servicio_id)?.nombre ?? null, usuario: r.automaticos.usuario,
+        nomina: trabajadores.filter((t) => t.empresa_id === r.empresa_id), integro: true })
+    },
+    async cumplimiento(nivel) {
+      const u = usuarioActual()
+      const filas: FilaCumplimiento[] = []
+      const visibles = empresas.filter((e) => puedeAccederEmpresa(u, e.id))
+      for (const e of visibles) {
+        const reqs = requisitos.filter((r) => r.activo && r.empresa_id === e.id).map(conEstado)
+        const docs = documentos.filter((d) => d.empresa_id === e.id && d.obligatorio)
+        const hoy = hoyIso()
+        const items = [...reqs.map((r) => r.estado !== 'FALTA' && r.estado !== 'VENCIDO'),
+          ...docs.map((d) => !d.fecha_vencimiento || d.fecha_vencimiento >= hoy)]
+        const vig = items.filter(Boolean).length
+        const pct = items.length ? Math.round((100 * vig) / items.length) : 100
+        if (nivel === 'empresa') filas.push({ empresa_id: e.id, nombre: e.nombre, requeridos: items.length, vigentes: vig, porcentaje: pct,
+          semaforo: pct >= 90 ? 'VERDE' : pct >= 70 ? 'AMARILLO' : 'ROJO' })
+      }
+      return esperar(filas)
+    },
+    async estadoCierre(servicioId, fecha) {
+      const dia = fecha ?? hoyIso()
+      const pendientes = tareas.filter((t) => t.servicio_id === servicioId && ocurreEl(t, dia)
+        && !registros.some((r) => r.formato_id === t.formato_id && r.servicio_id === servicioId && r.automaticos.fecha === dia))
+        .map((t) => ({ tarea_id: t.id, codigo: t.codigo, formato: t.formato, hora: t.hora }))
+      return esperar({ servicio_id: servicioId, fecha: dia, pendientes,
+        cierre: cierres.find((c) => c.servicio_id === servicioId && c.fecha === dia) ?? null,
+        historial: cierres.filter((c) => c.servicio_id === servicioId) })
+    },
+    async cerrarDia(servicioId, estado, observaciones, fecha) {
+      const dia = fecha ?? hoyIso()
+      const { pendientes } = await this.estadoCierre(servicioId, dia)
+      if (estado === 'COMPLETO' && pendientes.length) throw new ApiError('Hay registros obligatorios pendientes: cierra "con observaciones" o complétalos', 400)
+      if (estado === 'CON_OBSERVACIONES' && !observaciones.trim()) throw new ApiError('Indica las observaciones del cierre', 400)
+      if (cierres.some((c) => c.servicio_id === servicioId && c.fecha === dia)) throw new ApiError('Ese día ya está cerrado', 400)
+      const c: CierreDiario = { id: cierres.length + 1, servicio_id: servicioId, fecha: dia, estado, observaciones, pendientes,
+        usuario: usuarioActual().nombre, creado: new Date().toISOString() }
+      cierres.push(c)
+      return esperar(c)
+    },
+    async buscarBitacora(f) {
+      const todas = await this.listarBitacora()
+      return todas.filter((b) => (!f.usuario || b.usuario.toLowerCase().includes(f.usuario.toLowerCase()))
+        && (!f.desde || b.fecha.slice(0, 10) >= f.desde) && (!f.hasta || b.fecha.slice(0, 10) <= f.hasta)
+        && (!f.accion || b.accion === f.accion))
     },
   }
 }

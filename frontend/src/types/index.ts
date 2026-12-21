@@ -22,6 +22,8 @@ export interface Usuario {
   empresa_id: number | null
   /** Servicio o faena asignada (supervisor, prevencionista, trabajador). */
   servicio_id?: number | null
+  /** H-03: todas las faenas asignadas (si hay más de una, se elige al llenar). */
+  servicios_ids?: number[]
   /** RUT de la persona; único dentro de cada empresa (RF_04). */
   rut?: string
   activo?: boolean
@@ -52,8 +54,20 @@ export interface Servicio {
   empresa_id: number
   nombre: string
   mandante: string
+  lugar?: string
   fecha_inicio: string
   fecha_termino: string | null
+}
+
+export type ServicioInput = Omit<Servicio, 'id'>
+export type TrabajadorInput = Omit<Trabajador, 'id' | 'empresa_id'>
+
+export interface Asignacion {
+  id: number
+  usuario_id: number
+  servicio_id: number
+  usuario?: string
+  servicio?: string
 }
 
 /** Trabajador de la nómina de un cliente (se selecciona en los formatos). */
@@ -104,6 +118,15 @@ export type TipoCampo =
   | 'trabajador'
   | 'tabla'
   | 'escaneo'
+  | 'prueba'
+
+/** RF_09: pregunta de selección múltiple de una prueba de capacitación. */
+export interface PreguntaPrueba {
+  texto: string
+  opciones: string[]
+  /** Índice de la alternativa correcta. */
+  correcta: number
+}
 
 export interface Campo {
   id: string
@@ -124,6 +147,9 @@ export interface Campo {
   max?: number
   /** foto: cantidad mínima de fotos. */
   min_fotos?: number
+  /** prueba (RF_09): preguntas de selección múltiple y puntaje mínimo para aprobar (0–100). */
+  preguntas?: PreguntaPrueba[]
+  puntaje_minimo?: number
   /** tabla: columnas (sin tablas anidadas) y mínimo de filas. */
   columnas?: Campo[]
   min_filas?: number
@@ -195,9 +221,64 @@ export interface Registro {
   valores: Record<string, ValorCampo>
   automaticos: DatosAutomaticos
   estado: EstadoRegistro
+  motivo?: string | null
+  /** RNF_03: huella guardada al crear. */
+  hash_sha256?: string | null
+  /** RF_09: puntaje calculado en el servidor por campo de prueba. */
+  resultado?: Record<string, { puntaje: number; correctas: number; total: number; aprobado: boolean }>
+  /** RF_16: identificador generado en el dispositivo (evita duplicados al sincronizar). */
+  id_cliente?: string | null
+  creado?: string | null
 }
 
 export type RegistroInput = Omit<Registro, 'id' | 'estado'>
+
+/** H-10: detalle de un registro para revisarlo antes de aprobar. */
+export interface RegistroDetalle extends Registro {
+  formato: string
+  campos: Campo[]
+  servicio: string | null
+  usuario: string
+  nomina: Trabajador[]
+  integro: boolean
+}
+
+/** RF_11: indicador de cumplimiento calculado en el servidor. */
+export interface FilaCumplimiento {
+  id?: number
+  empresa_id: number
+  nombre?: string
+  departamento?: Departamento
+  requeridos: number
+  vigentes: number
+  porcentaje: number
+  semaforo: 'VERDE' | 'AMARILLO' | 'ROJO'
+  dias_restantes?: number | null
+  alerta_termino?: boolean
+}
+
+/** RF_14: cierre diario de faena. */
+export interface PendienteDia { tarea_id: number; codigo: string; formato: string; hora: string }
+export interface CierreDiario {
+  id: number
+  servicio_id: number
+  fecha: string
+  estado: 'COMPLETO' | 'CON_OBSERVACIONES'
+  observaciones: string
+  pendientes: PendienteDia[]
+  usuario: string
+  creado: string
+}
+export interface EstadoCierre {
+  servicio_id: number
+  fecha: string
+  pendientes: PendienteDia[]
+  cierre: CierreDiario | null
+  historial: CierreDiario[]
+}
+
+/** RF_12 CA2: filtros de la bitácora. */
+export interface FiltrosBitacora { usuario?: string; desde?: string; hasta?: string; accion?: string }
 
 // ---------------------------------------------------------------------------
 // Documentos y cumplimiento
@@ -315,7 +396,8 @@ export interface RequisitoInput {
   dias_aviso: number
 }
 export interface Alerta {
-  tipo: 'VENCIDO' | 'FALTA' | 'OBSERVACION' | 'POR_VENCER'
+  tipo: 'VENCIDO' | 'FALTA' | 'OBSERVACION' | 'POR_VENCER' | 'NEGATIVA' | 'NO_APTO'
+  registro_id?: number
   empresa_id: number
   documento_id: number | null
   titulo: string

@@ -1,0 +1,8 @@
+OK  Dashboard con indicador del servidor (RF_11)
+OK  Crea faena en Django (H-08)
+FALLA Agrega trabajador a la nómina
+OK  Admin del cliente no ve "+ Nuevo formato" (H-05)
+OK  Bitácora por fechas registra la faena creada (RF_12)
+OK  Cierre diario carga los pendientes (RF_14)
+OK  Detalle del registro con firmas e integridad (H-10)
+OK  Sin errores de JS ni 5xx

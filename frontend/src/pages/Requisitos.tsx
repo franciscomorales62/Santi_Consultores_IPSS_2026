@@ -7,7 +7,10 @@ import type { Alerta, EstadoRequisito, RequisitoInput } from '../types'
 
 const TEXTO_ESTADO: Record<EstadoRequisito, string> = { FALTA: 'Falta', VENCIDO: 'Vencido', POR_VENCER: 'Por vencer', VIGENTE: 'Vigente' }
 const CLASE_ESTADO: Record<EstadoRequisito, string> = { FALTA: 'vencido', VENCIDO: 'vencido', POR_VENCER: 'por_vencer', VIGENTE: 'vigente' }
-const TEXTO_ALERTA: Record<Alerta['tipo'], string> = { VENCIDO: 'Vencido', FALTA: 'Falta documento', OBSERVACION: 'Observación vencida', POR_VENCER: 'Por vencer' }
+const TEXTO_ALERTA: Record<Alerta['tipo'], string> = {
+  VENCIDO: 'Vencido', FALTA: 'Falta documento', OBSERVACION: 'Observación vencida', POR_VENCER: 'Por vencer',
+  NEGATIVA: 'Negativa a tarea', NO_APTO: 'Trabajador NO APTO',
+}
 
 /** RF_07: catálogo de requisitos por mandante, su estado y las alertas de vencimiento. */
 export function Requisitos() {

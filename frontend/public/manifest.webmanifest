@@ -1,0 +1,12 @@
+{
+  "name": "SantiApp · Santi Consultores",
+  "short_name": "SantiApp",
+  "description": "Gestión documental y registros de terreno (funciona sin conexión).",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#087aab",
+  "lang": "es-CL",
+  "icons": [{ "src": "icono.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

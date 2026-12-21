@@ -75,9 +75,12 @@ export function AuthProvider({ api, children }: { api: ApiService; children: Rea
   )
 
   const cerrarSesion = useCallback(() => {
+    // H-19: el servidor deja el refresh en lista negra (si falla, la sesión local se cierra igual).
+    const refresh = sesion?.refresh
+    if (refresh) api.salir?.(refresh).catch(() => undefined)
     guardarSesion(null)
     setSesion(null)
-  }, [])
+  }, [api, sesion])
 
   const claveCambiada = useCallback(() => {
     setSesion((s) => {
