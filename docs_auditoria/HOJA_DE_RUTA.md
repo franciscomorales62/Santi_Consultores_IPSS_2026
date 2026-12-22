@@ -5,7 +5,7 @@
 | **Fecha** | 22-12-2026 |
 | **Punto de partida** | rama `main`, commit `ad5f58c` |
 | **Basada en** | [INFORME_BRECHAS_2.md](INFORME_BRECHAS_2.md): hallazgos B-01 a B-40 y tareas 1 a 38 |
-| **Estado** | Aprobada el 22-12-2026. Etapas 0, 1 y 2 terminadas en la rama `cierre-final` |
+| **Estado** | Aprobada el 22-12-2026. Etapas 0 a 3 terminadas en la rama `cierre-final` |
 
 ## Resumen
 
@@ -161,14 +161,14 @@ Las rutas usan las abreviaturas del informe: `op/` = `backend/operacion/`, `us/`
 
 ### Etapa 3 · Firma, formularios y registros
 
-- [ ] **Tarea 8 (B-09).** Exigir la firma si el estado es "Presente", en el servidor y en la interfaz. Un ausente no firma. `op/reglas.py`, `op/semilla_pauta.json`, `fe/utils/validacion.ts`
-- [ ] **Tarea 10 (B-10, B-11).** Mostrar el error junto a su campo, igualar el trazo mínimo en ambos lados y limitar las dimensiones de la imagen. `fe/pages/LlenarFormato.tsx`, `op/reglas.py`
-- [ ] **Tarea 11 (B-31, B-32, B-33).** Validar fotos, listas y respuestas Sí/No/N.A.; guardar el contenido de los adjuntos; avisar los trabajadores repetidos antes de enviar. `op/reglas.py`, `fe/components/campos/FotoInput.tsx`
-- [ ] **Tarea 7 (B-08).** Un rechazado deja de contar como cumplido, muestra su motivo y se puede corregir y reenviar. Se conserva el original. `op/api.py`, `op/api_ea3.py`, `op/api_cierre.py`, `fe/pages/Registros.tsx`
-- [ ] **Tarea 12 (B-35).** Mostrar observaciones, fotos y respuestas legibles en el detalle. `fe/components/DetalleRegistro.tsx`
-- [ ] **Tarea 4, segunda parte (B-12).** Archivar el PDF del registro en su carpeta para descargarlo desde ahí. `op/pdf_registro.py`
-- [ ] **Tarea 25 (B-26).** Ampliar la huella a autor, faena, versión y fecha, y comprobar también la de los archivos cargados. Mostrar "sin huella" en vez de "alterado" en los registros antiguos. `op/pdf_registro.py`, `op/api_cierre.py`
-- [ ] **Tarea 29 (B-29).** Paginar en el servidor, no enviar imágenes en las listas y comprimir las fotos al tomarlas. `op/api.py`, `fe/utils/archivos.ts`
+- [x] **Tarea 8 (B-09).** Exigir la firma si el estado es "Presente", en el servidor y en la interfaz. Un ausente no firma. `op/reglas.py`, `op/semilla_pauta.json`, `fe/utils/validacion.ts`
+- [x] **Tarea 10 (B-10, B-11).** Mostrar el error junto a su campo, igualar el trazo mínimo en ambos lados y limitar las dimensiones de la imagen. `fe/pages/LlenarFormato.tsx`, `op/reglas.py`
+- [x] **Tarea 11 (B-31, B-32, B-33).** Validar fotos, listas y respuestas Sí/No/N.A.; guardar el contenido de los adjuntos; avisar los trabajadores repetidos antes de enviar. `op/reglas.py`, `fe/components/campos/FotoInput.tsx`
+- [x] **Tarea 7 (B-08).** Un rechazado deja de contar como cumplido, muestra su motivo y se puede corregir y reenviar. Se conserva el original. `op/api.py`, `op/api_ea3.py`, `op/api_cierre.py`, `fe/pages/Registros.tsx`
+- [x] **Tarea 12 (B-35).** Mostrar observaciones, fotos y respuestas legibles en el detalle. `fe/components/DetalleRegistro.tsx`
+- [x] **Tarea 4, segunda parte (B-12).** Archivar el PDF del registro en su carpeta para descargarlo desde ahí. `op/pdf_registro.py`
+- [x] **Tarea 25 (B-26).** Ampliar la huella a autor, faena, versión y fecha, y comprobar también la de los archivos cargados. Mostrar "sin huella" en vez de "alterado" en los registros antiguos. `op/pdf_registro.py`, `op/api_cierre.py`
+- [x] **Tarea 29 (B-29).** Paginar en el servidor, no enviar imágenes en las listas y comprimir las fotos al tomarlas. `op/api.py`, `fe/utils/archivos.ts`
 
 **Termina cuando:**
 
@@ -178,6 +178,14 @@ Las rutas usan las abreviaturas del informe: `op/` = `backend/operacion/`, `us/`
 - una lista de 20 registros con foto pesa menos de 1 MB (hoy, 53 MB).
 
 **Cuidado:** a los registros sin huella no se les calcula una nueva. Hacerlo certificaría un contenido que nadie verificó en su momento.
+
+**Resultado (22-12-2026):** se cumplen las cuatro condiciones, comprobadas con pruebas automáticas y en el navegador contra Django. Una lista de 18 registros con fotos y firmas pesó 10 KB.
+
+- La corrección es un registro nuevo enlazado al rechazado, que queda intacto. Cuenta para el día del original y pide las firmas otra vez.
+- La regla de asistencia quedó en el código y no en `semilla_pauta.json`, porque las versiones publicadas no se modifican. Rige para toda tabla con la opción "Presente".
+- La interfaz ofrece corregir solo a quien llenó el registro. Los administradores pueden hacerlo por la API.
+
+**A tener en cuenta al publicar:** enviar antes los registros pendientes de los dispositivos. Una asistencia "Presente" sin firma, o un adjunto guardado solo con su nombre, ahora se rechaza.
 
 ### Etapa 4 · Requisitos y cumplimiento
 

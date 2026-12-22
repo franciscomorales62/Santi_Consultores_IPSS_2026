@@ -42,12 +42,12 @@ describe('Escáner de documentos (captura E)', () => {
     await user.click(screen.getByRole('button', { name: 'Quitar página 3' }))
     expect(screen.getByText('2 página(s)')).toBeInTheDocument()
 
-    await user.upload(screen.getByLabelText('Subir PDF escaneado'), new File(['%PDF'], 'previo.pdf', { type: 'application/pdf' }))
-    expect(screen.getByText(/previo\.pdf/)).toBeInTheDocument()
+    await user.upload(screen.getByLabelText('Subir PDF escaneado'), new File(['%PDF-1.4'], 'previo.pdf', { type: 'application/pdf' }))
+    expect(await screen.findByText(/previo\.pdf/)).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Listo: guardar escaneo' }))
     await vi.waitFor(() => expect(onListo).toHaveBeenCalled())
-    expect(onListo).toHaveBeenCalledWith(['data:application/pdf;base64,2', 'previo.pdf'])
+    expect(onListo).toHaveBeenCalledWith(['data:application/pdf;base64,2', 'data:application/pdf;name=previo.pdf;base64,JVBERi0xLjQ='])
     // La página girada y en grises quedó segunda tras moverla
     const { procesarPagina } = await import('../../utils/escaneo')
     const procesadas = vi.mocked(procesarPagina).mock.calls.map(([p]) => [p.rotacion, p.filtro, p.recortar])

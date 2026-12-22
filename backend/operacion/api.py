@@ -10,8 +10,9 @@ from datetime import date
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import F, Q
 from django.db.models.deletion import ProtectedError
+from django.db.models.functions import Coalesce, TruncDate
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
@@ -21,7 +22,9 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from usuarios.estructura_documental import DocumentoCargaSerializer, descargar_documento, guardar_documento
+from usuarios.estructura_documental import (
+    ArchivoAlterado, DocumentoCargaSerializer, entregar_documento, guardar_documento,
+)
 from usuarios.models import Carpeta, Departamento, Documento, Empresa
 from usuarios.permisos_empresa import (
     GERENTE, PREVENCIONISTA, REVISOR, SUPER_ADMIN, SUPERVISOR, TRABAJADOR,
@@ -299,8 +302,8 @@ def documento_json(d, usuario):
     if propio:
         # Cada trabajador ve su nombre, no el de quienes comparten el documento.
         trabajadores = [t for t in trabajadores if t.rut == rut_de(usuario)]
-    # El respaldo de un registro se genera al descargarlo; reúne datos de toda la cuadrilla, por eso no va al trabajador.
-    descargable = bool(d.archivo) or (es_registro and not propio and hasattr(d, 'registro'))
+    # El PDF de un registro reúne datos de toda la cuadrilla: no va al trabajador.
+    descargable = not propio and (bool(d.archivo) or hasattr(d, 'registro')) if es_registro else bool(d.archivo)
     return {
         'id': d.id, 'empresa_id': dep.empresa_id, 'nombre': d.nombre, 'departamento': A_CODIGO_PAUTA[dep.codigo],
         'carpeta': d.carpeta.nombre, 'trabajador': ', '.join(t.nombre for t in trabajadores) or (d.trabajador if pendiente else '—'),
@@ -317,7 +320,7 @@ def documento_json(d, usuario):
 
 def documentos_visibles(usuario):
     qs = Documento.objects.filter(carpeta__departamento__empresa__in=empresas_visibles(usuario)).select_related(
-        'carpeta__departamento', 'servicio', 'registro').prefetch_related('observaciones__autor', 'trabajadores')
+        'carpeta__departamento', 'servicio', 'registro').defer('registro__valores', 'registro__automaticos').prefetch_related('observaciones__autor', 'trabajadores')
     # El trabajador ve solo sus propios documentos (pauta, sección 4), identificados por su RUT (B-03).
     if puede(usuario, TRABAJADOR):
         return qs.filter(id__in=Documento.trabajadores.through.objects.filter(
@@ -437,6 +440,8 @@ class DocumentosView(APIView):
         archivos = [a for a in d.get('archivos') or [] if isinstance(a, str) and a.startswith('data:')]
         if not archivos:
             error('Adjunta el documento escaneado')
+        if len(archivos) > 1:
+            error('Cada documento guarda un solo archivo: junta las páginas en un PDF o usa la carga masiva')
         servicio = servicio_permitido(request.user, d.get('servicio_id'), empresa)
         trabajadores = trabajadores_permitidos(request.user, d, empresa)
         carpeta = carpeta_de_empresa(empresa, d.get('departamento'), d['carpeta'])
@@ -552,10 +557,13 @@ class DescargaView(APIView):
         registro = Registro.objects.filter(documento=documento).first()
         if registro is not None and puede(request.user, TRABAJADOR):
             error('Tu rol no puede descargar registros', 403)
-        _auditar(request, 'DESCARGAR', 'documento', documento.id, documento.nombre, documento.carpeta.departamento.empresa)
-        if registro is not None and not documento.archivo:
+        try:
+            return entregar_documento(request, documento, documento.carpeta.departamento.empresa)
+        except (NotFound, ArchivoAlterado):
+            if registro is None:
+                raise
+            # El PDF archivado falta o no es el original: se genera de nuevo desde el registro.
             return respuesta_pdf(registro)
-        return descargar_documento(documento)
 
 
 def respuesta_pdf(registro):
@@ -705,13 +713,30 @@ def solo_lo_propio(r, usuario):
     return valores
 
 
-def registro_json(r, usuario=None):
-    valores = solo_lo_propio(r, usuario) if usuario is not None and puede(usuario, TRABAJADOR) else r.valores
-    return {'id': r.id, 'formato_id': r.formato_id, 'codigo': r.formato.codigo, 'formato': r.formato.nombre, 'version': r.version,
+def con_dia(registros):
+    """Agrega el día al que corresponde cada registro: el de envío o, si es una corrección, el del original."""
+    return registros.annotate(dia=Coalesce('fecha_jornada', TruncDate('creado')))
+
+
+def cumplidos():
+    """B-08: registros que dan una tarea por hecha. Un rechazado no cuenta hasta que se corrige."""
+    return con_dia(Registro.objects.exclude(estado=Registro.Estado.RECHAZADO))
+
+
+def registro_json(r, usuario=None, resumen=False):
+    """`resumen`: para las listas, sin respuestas, firmas ni fotos (B-29)."""
+    correccion = r.correccion_id if hasattr(r, 'correccion_id') else \
+        Registro.objects.filter(corrige=r).values_list('id', flat=True).first()
+    datos = {} if resumen else {
+        'valores': solo_lo_propio(r, usuario) if usuario is not None and puede(usuario, TRABAJADOR) else r.valores}
+    return {**datos, 'id': r.id, 'formato_id': r.formato_id, 'codigo': r.formato.codigo, 'formato': r.formato.nombre, 'version': r.version,
             'empresa_id': r.empresa_id, 'servicio_id': r.servicio_id, 'usuario_id': r.usuario_id,
-            'valores': valores, 'automaticos': r.automaticos, 'estado': r.estado, 'motivo': r.motivo or None,
+            'automaticos': r.automaticos, 'estado': r.estado, 'motivo': r.motivo or None,
             'hash_sha256': r.hash_sha256 or None, 'resultado': r.resultado or {}, 'id_cliente': r.id_cliente,
-            'creado': r.creado.isoformat() if r.creado else None}
+            'creado': r.creado.isoformat() if r.creado else None,
+            'corrige': r.corrige_id, 'correccion': correccion,
+            'fecha_jornada': r.fecha_jornada.isoformat() if r.fecha_jornada else None,
+            'validado_por': nombre_de(r.validado_por) if r.validado_por else None}
 
 
 def registros_de_faenas(usuario):
@@ -722,26 +747,60 @@ def registros_de_faenas(usuario):
 
 
 def registros_visibles(usuario):
-    qs = Registro.objects.filter(empresa__in=empresas_visibles(usuario)).select_related('formato')
+    qs = Registro.objects.filter(empresa__in=empresas_visibles(usuario))
     if limitado_a_faenas(usuario):
-        return registros_de_faenas(usuario).select_related('formato')
-    if puede(usuario, TRABAJADOR):
-        # Solo los registros donde aparece en la nómina (por su RUT).
-        mios = {str(i) for i in nomina_visible(usuario).values_list('id', flat=True)}
-        ids = []
-        for r in qs:
-            version = r.formato.versiones.filter(version=r.version).first()
-            if version and mios & {str(x) for x in ids_trabajador(version.campos, r.valores)}:
-                ids.append(r.id)
-        qs = qs.filter(id__in=ids)
-    return qs
+        qs = registros_de_faenas(usuario)
+    elif puede(usuario, TRABAJADOR):
+        # Solo los registros en que participó: su documento está enlazado a su ficha de la nómina.
+        qs = qs.filter(documento__in=Documento.trabajadores.through.objects.filter(
+            trabajadornomina__in=nomina_visible(usuario)).values('documento'))
+    return qs.select_related('formato', 'validado_por').annotate(correccion_id=F('correccion__id'))
+
+
+TAMANO_PAGINA, MAX_TAMANO_PAGINA = 20, 100
+
+
+def entero(valor, minimo, maximo, omision):
+    if valor in (None, ''):
+        return omision
+    if not str(valor).isdigit() or not minimo <= int(valor) <= maximo:
+        error('Página no válida')
+    return int(valor)
+
+
+def registro_por_corregir(usuario, pk, formato):
+    """B-08: registro rechazado que se vuelve a enviar corregido."""
+    if not pk:
+        return None
+    original = registros_visibles(usuario).filter(pk=pk).first() if str(pk).isdigit() else None
+    if original is None:
+        raise NotFound('El registro que quieres corregir no existe')
+    if original.usuario_id != usuario.pk and not puede(usuario, SUPER_ADMIN, GERENTE):
+        error('Solo su autor o el administrador pueden corregir el registro', 403)
+    if original.formato_id != formato.pk:
+        error('La corrección debe usar el mismo formato')
+    if original.estado != Registro.Estado.RECHAZADO:
+        raise Conflicto('Solo se corrige un registro rechazado')
+    if original.correccion_id:
+        raise Conflicto('Este registro ya fue corregido')
+    return original
 
 
 class RegistrosView(APIView):
     permission_classes = (IsAuthenticated,)
 
     def get(self, request):
-        return Response([registro_json(r, request.user) for r in registros_visibles(request.user)])
+        p = request.query_params
+        qs = con_dia(registros_visibles(request.user)).defer('valores')
+        if p.get('desde'):
+            qs = qs.filter(dia__gte=fecha_o_nada(p['desde']))
+        if 'pagina' not in p:
+            return Response([registro_json(r, resumen=True) for r in qs])
+        tamano = entero(p.get('tamano'), 1, MAX_TAMANO_PAGINA, TAMANO_PAGINA)
+        pagina = entero(p['pagina'], 1, 10 ** 6, 1)
+        total = qs.count()
+        return Response({'total': total, 'pagina': pagina, 'paginas': max(1, -(-total // tamano)),
+                         'resultados': [registro_json(r, resumen=True) for r in qs[(pagina - 1) * tamano:pagina * tamano]]})
 
     def post(self, request):
         d = request.data
@@ -766,7 +825,10 @@ class RegistrosView(APIView):
         version = formato.versiones.filter(version=d.get('version')).first()
         if version is None:
             error('Versión de formato inexistente')
-        servicio = servicio_permitido(usuario, d.get('servicio_id'), empresa)
+        original = registro_por_corregir(usuario, d.get('corrige'), formato)
+        if original is not None:
+            empresa = original.empresa
+        servicio = servicio_permitido(usuario, original.servicio_id if original and original.servicio_id else d.get('servicio_id'), empresa)
         if servicio is None:
             # H-03: si no llega la faena, se usa la asignada al usuario (si tiene una sola).
             propias = list(Servicio.objects.filter(empresa=empresa, asignaciones__usuario=usuario)[:2])
@@ -801,15 +863,25 @@ class RegistrosView(APIView):
             documento.trabajadores.set(TrabajadorNomina.objects.filter(empresa=empresa, id__in=usados))
             registro = Registro(formato=formato, version=version.version, empresa=empresa, servicio=servicio,
                                 usuario=usuario, valores=valores, automaticos=automaticos, documento=documento,
-                                id_cliente=id_cliente, resultado=resultados_prueba(version.campos, valores))
-            from .pdf_registro import huella
-            registro.hash_sha256 = huella(registro)
+                                id_cliente=id_cliente, resultado=resultados_prueba(version.campos, valores), huella_version=2)
+            if original is not None:
+                registro.corrige = original
+                registro.fecha_jornada = original.fecha_jornada or timezone.localdate(original.creado)
+                # El rechazado se conserva como antecedente; lo exigible pasa a ser la corrección.
+                Documento.objects.filter(pk=original.documento_id).update(obligatorio=False)
+            from .pdf_registro import archivar_pdf, huella
             try:
                 with transaction.atomic():
                     registro.save()
             except IntegrityError:
-                error('Registro duplicado')
-        _auditar(request, 'ENVIAR', 'registro', registro.id, formato.codigo, empresa)
+                raise Conflicto('Este registro ya fue enviado')
+            # La huella se calcula sobre lo que quedó guardado, incluida la fecha del servidor.
+            registro.refresh_from_db(fields=['valores', 'automaticos', 'resultado', 'creado'])
+            registro.hash_sha256 = huella(registro)
+            registro.save(update_fields=['hash_sha256'])
+        archivar_pdf(registro)
+        _auditar(request, 'CORREGIR' if original else 'ENVIAR', 'registro', registro.id,
+                 f'{formato.codigo} · corrige el folio {original.id}' if original else formato.codigo, empresa)
         return Response(registro_json(registro), status=201)
 
 
@@ -833,6 +905,9 @@ class ValidacionRegistroView(APIView):
             raise Conflicto('El registro ya fue validado')
         registro.estado, registro.motivo = estado, motivo
         registro.validado_por, registro.fecha_validacion = request.user, timezone.now()
-        registro.save(update_fields=['estado', 'motivo', 'validado_por', 'fecha_validacion'])
+        from .pdf_registro import archivar_pdf, huella_validacion
+        registro.hash_validacion = huella_validacion(registro)
+        registro.save(update_fields=['estado', 'motivo', 'validado_por', 'fecha_validacion', 'hash_validacion'])
+        archivar_pdf(registro)
         _auditar(request, estado, 'registro', registro.id, motivo, registro.empresa)
         return Response(registro_json(registro))

@@ -44,6 +44,20 @@ function validarSimple(campo: Campo, valor: ValorCampo | undefined): string | nu
   return null
 }
 
+/**
+ * B-09: en una lista de asistencia, quien está "Presente" firma y un "Ausente" no.
+ * Rige para cualquier tabla con una lista que ofrezca "Presente", también en las versiones ya publicadas.
+ */
+function errorAsistencia(columnas: Campo[], col: Campo, fila: Record<string, ValorCampo>): string | null {
+  if (col.tipo !== 'firma') return null
+  const lista = columnas.find((c) => c.tipo === 'lista' && c.opciones?.includes('Presente'))
+  const estado = lista && fila[lista.id]
+  const firmada = !estaVacio(col, fila[col.id])
+  if (estado === 'Presente' && !firmada) return 'Falta la firma'
+  if (estado === 'Ausente' && firmada) return 'Un ausente no firma: borra la firma o cambia la asistencia'
+  return null
+}
+
 /** Ítems respondidos con NO en un campo Sí/No/N.A. */
 export function itemsEnNo(valor: ValorCampo | undefined): string[] {
   if (!valor || typeof valor !== 'object' || Array.isArray(valor)) return []
@@ -64,9 +78,16 @@ export function validarRegistro(campos: Campo[], valores: Valores): Errores {
       const filas = (Array.isArray(valor) ? valor : []) as Record<string, ValorCampo>[]
       const min = campo.min_filas ?? (campo.obligatorio ? 1 : 0)
       if (filas.length < min) errores[campo.id] = min === 1 ? 'Agrega al menos una fila' : `Agrega al menos ${min} filas`
+      const vistos = new Set<string>()
       filas.forEach((fila, i) => {
         for (const col of campo.columnas ?? []) {
-          const e = validarSimple(col, fila[col.id])
+          let e = validarSimple(col, fila[col.id]) ?? errorAsistencia(campo.columnas ?? [], col, fila)
+          // B-33: se avisa al llenar, no recién al sincronizar.
+          if (!e && col.tipo === 'trabajador' && !estaVacio(col, fila[col.id])) {
+            const quien = `${col.id}:${String(fila[col.id])}`
+            if (vistos.has(quien)) e = 'Este trabajador ya está en la lista'
+            vistos.add(quien)
+          }
           if (e) errores[`${campo.id}.${i}.${col.id}`] = e
         }
       })
@@ -107,6 +128,29 @@ export function valoresIniciales(campos: Campo[], nomina: { id: number }[] = [])
     } else if (c.tipo === 'checklist' || c.tipo === 'foto' || c.tipo === 'escaneo' || c.tipo === 'adjunto') v[c.id] = []
     else if (c.tipo === 'sna') v[c.id] = {}
     else v[c.id] = c.tipo === 'numero' ? null : ''
+  }
+  return v
+}
+
+/**
+ * B-08: valores con que se abre la corrección de un registro rechazado. Las firmas no se copian: respaldan el
+ * contenido que se firmó, así que se piden otra vez.
+ */
+export function valoresParaCorregir(campos: Campo[], original: Valores): Valores {
+  const v = valoresIniciales(campos)
+  for (const c of campos) {
+    const previo = original[c.id]
+    if (previo === undefined || previo === null || c.tipo === 'firma') continue
+    if (c.tipo === 'tabla') {
+      v[c.id] = (Array.isArray(previo) ? previo as Record<string, ValorCampo>[] : [])
+        .map((fila) => Object.fromEntries((c.columnas ?? []).map((col) => [col.id, col.tipo === 'firma' ? null : fila[col.id] ?? null])))
+    } else if (c.tipo === 'sna') {
+      v[c.id] = Object.fromEntries(Object.entries(previo as Record<string, Respuesta>).filter(([item]) => c.items?.includes(item)))
+      for (const k of [clave.obs(c.id), clave.fotos(c.id)]) if (original[k]) v[k] = original[k]
+    } else if (c.tipo === 'adjunto' && Array.isArray(previo)) {
+      // Los registros antiguos guardaron solo el nombre del adjunto.
+      v[c.id] = (previo as string[]).filter((a) => String(a).startsWith('data:'))
+    } else v[c.id] = previo
   }
   return v
 }

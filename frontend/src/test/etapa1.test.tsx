@@ -56,7 +56,7 @@ describe('Renovación y cierre de sesión', () => {
     const s = servidor()
     const api = crearHttpApi('/api', almacen())
     const lectura = api.listarFormatos()
-    await new Promise((r) => setTimeout(r, 2))
+    while (!s.renovaciones()) await new Promise((r) => setTimeout(r, 0))
     await api.salir!('R1')
     await lectura.catch(() => undefined)
     expect([...s.revocados]).toEqual(expect.arrayContaining(['R1', 'R2']))

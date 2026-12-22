@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.3** (22-12-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.4** (22-12-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -290,18 +290,29 @@ Forma de `valores` por tipo de campo:
 | `trabajador` | id del trabajador como texto (`"5"`) |
 | `checklist` | arreglo de opciones marcadas |
 | `sna` | objeto `{ "ítem": "SI" \| "NO" \| "NA" }`; si hay `NO` y la regla está activa, además `<id>__obs` (texto) y `<id>__fotos` (arreglo) |
-| `foto` | arreglo de imágenes en base64 (`data:image/...`) |
-| `adjunto` | arreglo de nombres de archivo |
-| `escaneo` | arreglo: un PDF por escaneo (`data:application/pdf;base64,...`, generado en el navegador con todas las páginas) y/o nombres de PDF ya escaneados |
-| `firma` | imagen PNG en base64 o `null` |
-| `tabla` | arreglo de filas `{ "<id columna>": valor }` |
+| `foto` | arreglo de imágenes JPG, PNG o WEBP en base64 (`data:image/...`). El navegador las reduce a 1600 px antes de enviarlas |
+| `adjunto` | arreglo de archivos con su nombre: `data:<tipo>;name=<nombre codificado>;base64,...`. PDF, JPG, PNG, DOCX o XLSX; 10 MB en total |
+| `escaneo` | arreglo: un PDF por escaneo (`data:application/pdf;base64,...`, generado en el navegador con todas las páginas) y/o los PDF ya escaneados, con su contenido |
+| `firma` | imagen PNG en base64 o `null`. Máximo 1200 × 600 px y 200 KB; mínimo 30 píxeles de trazo |
+| `tabla` | arreglo de filas `{ "<id columna>": valor }`. Un trabajador no se repite. Si la tabla tiene una lista con la opción "Presente", quien está "Presente" firma y un "Ausente" no |
 
 Respuesta `201`: el `Registro` con `id` y `estado: "ENVIADO"`. El backend además crea el documento en la carpeta del formato.
-Errores: `400` si el formato no está publicado, si la versión no existe o si faltan datos (`{"detail": "El registro tiene campos incompletos"}`).
+Errores: `400` si el formato no está publicado, si la versión no existe o si faltan datos o no son válidos: `{"detail": "El registro tiene campos incompletos", "errores": {"<id campo>": "mensaje", "<tabla>.<fila>.<columna>": "mensaje"}}`. Las listas, los ítems y las respuestas Sí/No/N.A. deben ser los del formato.
+
+**Corregir un rechazado.** Se envía un registro nuevo con `"corrige": <id del rechazado>`. Puede hacerlo su autor o un administrador, con el mismo formato; la faena es la del original. El original se conserva y su documento deja de ser obligatorio. La corrección cuenta para el día del original (`fecha_jornada`). `409` si no está rechazado o ya fue corregido. Un registro rechazado no da la tarea por hecha en el calendario, el cierre ni el cumplimiento.
+
+El PDF del registro queda archivado en la carpeta y se actualiza al aprobar o rechazar.
 
 > En una versión siguiente del contrato, las fotos y firmas deberían subirse como archivos (`multipart/form-data` o almacenamiento S3) y el registro guardar solo la URL. Mientras tanto se aceptan en base64.
 
-**`GET /api/registros/`** → `Registro[]` según el alcance del usuario, con `formato` (nombre). El trabajador recibe los registros en que participa, y en las tablas solo su fila.
+**`GET /api/registros/`** → registros según el alcance del usuario, **sin `valores`** (respuestas, firmas ni fotos), con `formato` (nombre), `motivo`, `validado_por`, `corrige` y `correccion`. El trabajador recibe los registros en que participa.
+
+- `?desde=AAAA-MM-DD`: solo los del día indicado en adelante.
+- `?pagina=1&tamano=20` (máximo 100) → `{ "total", "pagina", "paginas", "resultados": [...] }`.
+
+**`GET /api/registros/{id}/`** → el registro completo, con `valores`, `campos`, `nomina` e `integro`. El trabajador recibe, en las tablas, solo su fila.
+
+**`GET /api/registros/{id}/verificar/`** → `{ "id", "hash_guardado", "hash_actual", "integro" }`. La huella cubre respuestas, datos automáticos, resultado, autor, empresa, faena, formato, versión y fecha; otra cubre la aprobación o el rechazo. `integro` es `null` en los registros anteriores a la huella.
 
 **`POST /api/registros/{id}/validacion/`** → `{ "estado": "APROBADO" | "RECHAZADO", "motivo": "texto" }` → `Registro`.
 `400 { "detail": "Indica el motivo del rechazo" }` si se rechaza sin motivo. Solo roles validadores (sección 4).
@@ -321,6 +332,7 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 | 1.0 | 15-11-2026 | Primera versión: autenticación, clientes, nómina, carpetas, documentos, formatos con versiones y registros con validación. |
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
+| 2.4 | 22-12-2026 | Registros: listas sin `valores`, con `desde` y `pagina`; `corrige`, `correccion`, `fecha_jornada` y `validado_por`; `errores` por campo; reglas de firma, fotos, listas y adjuntos; adjuntos con contenido; `integro` puede ser `null`. Documentos: un archivo por escaneo; `409` al descargar un archivo que no coincide con su huella. |
 | 2.3 | 22-12-2026 | Documentos con `servicio_id`, `trabajadores` y `por_asignar`; filtros `servicio` y `trabajador`; `PATCH /api/documentos/{id}/`; alcance por faena en toda la API; registros del trabajador limitados a su parte; las rutas `/api/empresas/{id}/departamentos/…` aplican las mismas reglas y auditoría. |
 | 2.2 | 22-12-2026 | `cambiar-clave` devuelve tokens nuevos en vez de `204`; clave inicial exigida en toda la API; `clave_local` en `/auth/yo/`; `POST /api/registros/` responde `409` si `usuario_id` es de otra cuenta; bloqueo por persona y límite de fallos por dirección. |
 | 2.1 | 29-11-2026 | Ingreso solo con correo y contraseña; si la persona está en varias empresas, `409` con la lista para elegir. `POST /api/auth/cambiar-empresa/` y `empresas_disponibles` en `/auth/yo/`. El RUT de empresa ya no se escribe al iniciar sesión. |

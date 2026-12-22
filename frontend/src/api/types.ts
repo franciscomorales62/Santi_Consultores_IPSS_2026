@@ -3,7 +3,7 @@ import type {
   Campo, Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, EstadoFormato, EstadoRegistro, Formato, Registro,
   ObservacionInput, OpcionEmpresa, RegistroInput, Servicio, Sesion, Trabajador, Usuario,
   Alerta, EntradaBitacora, EventoCalendario, Requisito, RequisitoInput, TareaProgramada, TareaProgramadaInput,
-  Asignacion, EstadoCierre, CierreDiario, FilaCumplimiento, FiltrosBitacora, RegistroDetalle, ServicioInput, TrabajadorInput,
+  Asignacion, EstadoCierre, CierreDiario, FilaCumplimiento, FiltrosBitacora, PaginaRegistros, RegistroDetalle, RegistroResumen, ServicioInput, TrabajadorInput,
 } from '../types'
 
 /** Datos editables de un formato (la configuración de campos va aparte, como versión). */
@@ -82,7 +82,10 @@ export interface ApiService {
 
   // Registros (formatos llenados)
   crearRegistro(datos: RegistroInput): Promise<Registro>
-  listarRegistros(usuario: Usuario): Promise<Registro[]>
+  /** Registros sin respuestas ni imágenes; `desde` (AAAA-MM-DD) acota por el día al que corresponden. */
+  listarRegistros(usuario: Usuario, desde?: string): Promise<RegistroResumen[]>
+  /** Lo mismo, de a 20 por página. */
+  paginaRegistros(usuario: Usuario, pagina: number): Promise<PaginaRegistros>
   validarRegistro(id: number, estado: Exclude<EstadoRegistro, 'ENVIADO'>, motivo?: string): Promise<Registro>
 
   // RF_07: requisitos por mandante y alertas de vencimiento

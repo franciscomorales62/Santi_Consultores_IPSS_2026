@@ -233,9 +233,24 @@ export interface Registro {
   /** RF_16: identificador generado en el dispositivo (evita duplicados al sincronizar). */
   id_cliente?: string | null
   creado?: string | null
+  /** B-08: registro rechazado que este corrige, y el que corrige a este. */
+  corrige?: number | null
+  correccion?: number | null
+  /** Día al que corresponde una corrección (el del registro original). */
+  fecha_jornada?: string | null
+  validado_por?: string | null
 }
 
-export type RegistroInput = Omit<Registro, 'id' | 'estado' | 'formato'>
+/** B-29: registro en las listas, sin respuestas, firmas ni fotos. */
+export type RegistroResumen = Omit<Registro, 'valores'>
+export interface PaginaRegistros {
+  total: number
+  pagina: number
+  paginas: number
+  resultados: RegistroResumen[]
+}
+
+export type RegistroInput = Omit<Registro, 'id' | 'estado' | 'formato' | 'correccion' | 'fecha_jornada' | 'validado_por'>
 
 /** H-10: detalle de un registro para revisarlo antes de aprobar. */
 export interface RegistroDetalle extends Registro {
@@ -244,7 +259,8 @@ export interface RegistroDetalle extends Registro {
   servicio: string | null
   usuario: string
   nomina: Trabajador[]
-  integro: boolean
+  /** null: el registro es anterior a la huella. */
+  integro: boolean | null
 }
 
 /** RF_11: indicador de cumplimiento calculado en el servidor. */

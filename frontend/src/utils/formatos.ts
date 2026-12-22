@@ -1,5 +1,5 @@
 // Utilidades de presentación y de agenda de los formatos.
-import type { Captura, EstadoFormato, EstadoRegistro, Formato, Frecuencia, Registro } from '../types'
+import type { Captura, EstadoFormato, EstadoRegistro, Formato, Frecuencia, RegistroResumen } from '../types'
 
 export const NOMBRE_FRECUENCIA: Record<Frecuencia, string> = {
   DIARIA: 'Diaria',
@@ -48,16 +48,18 @@ export interface Tarea {
 /**
  * Tareas del día del supervisor: los formatos publicados.
  * Los diarios son pendientes hasta que haya un registro hoy; si pasó la hora límite, atrasados.
+ * Un registro rechazado no cuenta: la tarea vuelve a quedar pendiente (B-08).
  * Los de otras frecuencias quedan disponibles "a demanda".
  */
-export function tareasDelDia(formatos: Formato[], registros: Registro[], usuarioId: number, ahora = new Date()): Tarea[] {
+export function tareasDelDia(formatos: Formato[], registros: RegistroResumen[], usuarioId: number, ahora = new Date()): Tarea[] {
   const hoy = hoyIso(ahora)
   const hora = horaActual(ahora)
   return formatos
     .filter((f) => f.estado === 'PUBLICADO')
     .map((formato) => {
       const registrosHoy = registros.filter(
-        (r) => r.formato_id === formato.id && r.usuario_id === usuarioId && r.automaticos.fecha === hoy,
+        (r) => r.formato_id === formato.id && r.usuario_id === usuarioId && r.estado !== 'RECHAZADO'
+          && (r.fecha_jornada ?? r.automaticos.fecha) === hoy,
       ).length
       let estado: EstadoTarea = 'A_DEMANDA'
       if (formato.frecuencia === 'DIARIA') {

@@ -14,7 +14,7 @@ from usuarios.models import Documento
 from usuarios.permisos_empresa import GERENTE, PREVENCIONISTA, REVISOR, SUPER_ADMIN, SUPERVISOR, TRABAJADOR
 
 from .api import (
-    A_CODIGO_PAUTA, documentos_visibles, empresa_permitida, empresas_visibles, error, fecha_o_nada, nomina_visible,
+    A_CODIGO_PAUTA, cumplidos, documentos_visibles, empresa_permitida, empresas_visibles, error, fecha_o_nada, nomina_visible,
     puede, registro_json,
     registros_visibles, servicio_json, servicios_visibles, solo_no_trabajador, trabajador_json,
 )
@@ -221,7 +221,7 @@ def cumplimiento_faena(servicio, hoy):
     desde = max(servicio.fecha_inicio, hoy - timedelta(days=30))
     hasta = min(servicio.fecha_termino or hoy, hoy)
     tareas = list(TareaProgramada.objects.filter(servicio=servicio))
-    hechos = set(Registro.objects.filter(servicio=servicio).values_list('formato_id', 'creado__date'))
+    hechos = set(cumplidos().filter(servicio=servicio).values_list('formato_id', 'dia'))
     total = cumplidas = 0
     dia = desde
     while dia <= hasta:
@@ -272,7 +272,7 @@ class CumplimientoView(APIView):
 # ---------------------------------------------------------------------------
 
 def pendientes_del_dia(servicio, dia):
-    hechos = set(Registro.objects.filter(servicio=servicio, creado__date=dia).values_list('formato_id', flat=True))
+    hechos = set(cumplidos().filter(servicio=servicio, dia=dia).values_list('formato_id', flat=True))
     return [{'tarea_id': t.id, 'codigo': t.formato.codigo, 'formato': t.formato.nombre, 'hora': t.hora}
             for t in TareaProgramada.objects.filter(servicio=servicio).select_related('formato')
             if ocurre(t, dia) and t.formato_id not in hechos]

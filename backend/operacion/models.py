@@ -105,13 +105,21 @@ class Registro(models.Model):
     automaticos = models.JSONField()
     estado = models.CharField(max_length=10, choices=Estado.choices, default=Estado.ENVIADO)
     motivo = models.TextField(blank=True, default='')
-    validado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+    validado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
                                      related_name='registros_validados')
     fecha_validacion = models.DateTimeField(null=True, blank=True)
     creado = models.DateTimeField(auto_now_add=True)
     documento = models.OneToOneField(Documento, on_delete=models.SET_NULL, null=True, blank=True, related_name='registro')
     # RNF_03: huella SHA-256 guardada al crear el registro (permite detectar alteraciones posteriores).
     hash_sha256 = models.CharField(max_length=64, blank=True, default='')
+    # B-26: qué datos cubre la huella (1: valores y datos automáticos; 2: además autor, empresa, faena, versión y fecha).
+    huella_version = models.PositiveSmallIntegerField(default=1)
+    # Huella de la aprobación o el rechazo: estado, motivo, validador y fecha.
+    hash_validacion = models.CharField(max_length=64, blank=True, default='')
+    # B-08: registro rechazado que este corrige. El original se conserva sin cambios.
+    corrige = models.OneToOneField('self', on_delete=models.PROTECT, null=True, blank=True, related_name='correccion')
+    # Día al que corresponde, si no es el de envío (una corrección cuenta para el día del original).
+    fecha_jornada = models.DateField(null=True, blank=True)
     # RF_16: identificador generado en el navegador; evita duplicar un registro al sincronizar sin conexión.
     id_cliente = models.CharField(max_length=40, null=True, blank=True, unique=True)
     # RF_09: resultado calculado en el servidor para los campos de prueba (puntaje, aprobado).

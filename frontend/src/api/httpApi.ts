@@ -4,7 +4,7 @@ import type {
   Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, Formato, Registro, ResumenCarga, Rol, Servicio, Sesion,
   Trabajador, Usuario, UsuarioInput,
   Alerta, EntradaBitacora, EventoCalendario, Requisito, TareaProgramada,
-  Asignacion, CierreDiario, EstadoCierre, FilaCumplimiento, RegistroDetalle,
+  Asignacion, CierreDiario, EstadoCierre, FilaCumplimiento, PaginaRegistros, RegistroDetalle, RegistroResumen,
 } from '../types'
 import { formatearRut } from '../utils/rut'
 
@@ -290,7 +290,8 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
     cambiarEstadoFormato: (id, estado) => post<Formato>(`/formatos/${id}/estado/`, { estado }),
 
     crearRegistro: (datos) => post<Registro>('/registros/', datos),
-    listarRegistros: () => pedir<Registro[]>('/registros/'),
+    listarRegistros: (_usuario, desde) => pedir<RegistroResumen[]>(`/registros/${desde ? `?desde=${desde}` : ''}`),
+    paginaRegistros: (_usuario, pagina) => pedir<PaginaRegistros>(`/registros/?pagina=${pagina}`),
     listarRequisitos: () => pedir<Requisito[]>('/requisitos/'),
     crearRequisito: (datos) => post<Requisito>('/requisitos/', datos),
     desactivarRequisito: (id) => pedir<void>(`/requisitos/${id}/`, { method: 'DELETE' }),

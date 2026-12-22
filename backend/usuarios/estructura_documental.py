@@ -1,3 +1,4 @@
+import hashlib
 import logging
 
 from django.db import IntegrityError, transaction
@@ -428,6 +429,32 @@ class DocumentosCargaMasivaView(
             },
             status=codigo,
         )
+class ArchivoAlterado(APIException):
+    status_code = 409
+    default_detail = 'El archivo no coincide con el que se cargó: pudo ser alterado. Avisa al administrador.'
+
+
+def archivo_integro(documento):
+    """B-26: compara el archivo guardado con su huella. None si se cargó antes de que existiera la huella."""
+    if not documento.archivo or not documento.hash_sha256:
+        return None
+    try:
+        with documento.archivo.storage.open(documento.archivo.name, mode='rb') as archivo:
+            return hashlib.file_digest(archivo, 'sha256').hexdigest() == documento.hash_sha256
+    except OSError:
+        return None
+
+
+def entregar_documento(request, documento, empresa):
+    """Descarga con comprobación de la huella y registro en la bitácora."""
+    from operacion.api_ea3 import auditar
+    if archivo_integro(documento) is False:
+        auditar(request, 'ALTERADO', 'documento', documento.pk, documento.nombre, empresa)
+        raise ArchivoAlterado()
+    auditar(request, 'DESCARGAR', 'documento', documento.pk, documento.nombre, empresa)
+    return descargar_documento(documento)
+
+
 def descargar_documento(documento):
     """Entrega un documento privado previamente autorizado."""
 
@@ -504,7 +531,4 @@ class DocumentoDescargaView(
             pk=self.kwargs['documento_id'],
         )
         # B-20: la descarga por esta ruta también queda en la bitácora.
-        from operacion.api_ea3 import auditar
-        auditar(request, 'DESCARGAR', 'documento', documento.pk, documento.nombre, self.empresa)
-
-        return descargar_documento(documento)
+        return entregar_documento(request, documento, self.empresa)

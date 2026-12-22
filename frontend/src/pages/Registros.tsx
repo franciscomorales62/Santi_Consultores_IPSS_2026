@@ -1,17 +1,20 @@
 import { useCallback, useState, type CSSProperties } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useApi } from '../api/ApiContext'
 import { useUsuario } from '../auth/AuthContext'
-import { puedeValidar } from '../auth/permissions'
+import { puedeValidar, puedeVer } from '../auth/permissions'
 import { useCarga } from '../hooks/useCarga'
-import type { EstadoRegistro, Registro, RegistroDetalle } from '../types'
+import type { EstadoRegistro, RegistroDetalle, RegistroResumen } from '../types'
 import { DetalleRegistro } from '../components/DetalleRegistro'
 import { NOMBRE_ESTADO_REGISTRO } from '../utils/formatos'
 
 /** Bandeja de revisión (pauta, etapa 4): aprobar o rechazar registros con motivo. */
 export function Registros() {
   const api = useApi()
+  const navegar = useNavigate()
   const usuario = useUsuario()
-  const cargar = useCallback(() => Promise.all([api.listarRegistros(usuario), usuario.rol === 'TRABAJADOR' ? Promise.resolve([]) : api.listarFormatos()]), [api, usuario])
+  const [pagina, setPagina] = useState(1)
+  const cargar = useCallback(() => Promise.all([api.paginaRegistros(usuario, pagina), usuario.rol === 'TRABAJADOR' ? Promise.resolve([]) : api.listarFormatos()]), [api, usuario, pagina])
   const { datos, error, cargando, recargar } = useCarga(cargar)
   const [rechazando, setRechazando] = useState<number | null>(null)
   const [motivo, setMotivo] = useState('')
@@ -28,7 +31,7 @@ export function Registros() {
     }
   }
 
-  async function validar(r: Registro, estado: Exclude<EstadoRegistro, 'ENVIADO'>) {
+  async function validar(r: RegistroResumen, estado: Exclude<EstadoRegistro, 'ENVIADO'>) {
     setErrorAccion(null)
     try {
       await api.validarRegistro(r.id, estado, motivo)
@@ -42,7 +45,7 @@ export function Registros() {
 
   if (cargando) return <p className="cargando">Cargando…</p>
   if (error) return <p className="error">{error}</p>
-  const [registros, formatos] = datos!
+  const [{ resultados: registros, paginas }, formatos] = datos!
   // H-24: más recientes primero (ordenado aquí, sin depender del orden del servidor).
   const lista = [...registros].sort((a, b) => (b.creado ?? '').localeCompare(a.creado ?? '') || b.id - a.id)
 
@@ -60,11 +63,17 @@ export function Registros() {
                 <div>
                   <span className="eyebrow">{r.codigo} · v{r.version}</span>
                   <strong>{f?.nombre ?? r.formato}</strong>
-                  <small>{r.automaticos.fecha} {r.automaticos.hora} · {r.automaticos.usuario}</small>
+                  <small>N.º {r.id} · {r.automaticos.fecha} {r.automaticos.hora} · {r.automaticos.usuario}</small>
                 </div>
                 <span className={`badge reg-${r.estado.toLowerCase()}`}>{NOMBRE_ESTADO_REGISTRO[r.estado]}</span>
               </div>
+              {r.estado === 'RECHAZADO' && r.motivo && <p><b>Motivo del rechazo:</b> {r.motivo}</p>}
+              {r.corrige && <p className="sub-claro">Corrige el registro N.º {r.corrige}, del {r.fecha_jornada}.</p>}
+              {r.correccion && <p className="sub-claro">Corregido en el registro N.º {r.correccion}.</p>}
               <div className="acciones">
+                {r.estado === 'RECHAZADO' && !r.correccion && r.usuario_id === usuario.id && puedeVer(usuario.rol, 'tareas') && (
+                  <button className="btn btn-chico" onClick={() => navegar(`/tareas/${r.formato_id}?corrige=${r.id}`)}>Corregir y reenviar</button>
+                )}
                 <button className="btn btn-sec btn-chico" onClick={() => (detalle?.id === r.id ? setDetalle(null) : verDetalle(r.id))}>
                   {detalle?.id === r.id ? 'Ocultar detalle' : 'Ver detalle'}
                 </button>
@@ -100,6 +109,13 @@ export function Registros() {
           )
         })}
       </ul>
+      {paginas > 1 && (
+        <div className="acciones">
+          <button className="btn btn-sec btn-chico" disabled={pagina === 1} onClick={() => setPagina(pagina - 1)}>Anterior</button>
+          <span className="sub-claro">Página {pagina} de {paginas}</span>
+          <button className="btn btn-sec btn-chico" disabled={pagina >= paginas} onClick={() => setPagina(pagina + 1)}>Siguiente</button>
+        </div>
+      )}
     </section>
   )
 }

@@ -1,4 +1,16 @@
 import type { Campo, RegistroDetalle, ValorCampo } from '../types'
+import { nombreGuardado } from '../utils/archivos'
+import { clave } from '../utils/validacion'
+
+const RESPUESTA: Record<string, string> = { SI: 'Sí', NO: 'No', NA: 'N.A.' }
+const INTEGRIDAD = (integro: boolean | null) => (integro === null ? '— sin huella: el registro es anterior a esta comprobación'
+  : integro ? '✔ íntegro (huella SHA-256 coincide)' : '✖ el contenido cambió después de crearse')
+
+function Adjunto({ valor, n }: { valor: string; n: number }) {
+  if (!valor.startsWith('data:')) return <span>{valor} (sin contenido guardado)</span>
+  const nombre = nombreGuardado(valor) ?? `Documento ${n}.pdf`
+  return <a href={valor} download={nombre}>📎 {nombre}</a>
+}
 
 function Valor({ campo, valor, nomina }: { campo: Campo; valor: ValorCampo | undefined; nomina: RegistroDetalle['nomina'] }) {
   if (valor === undefined || valor === null || valor === '') return <span className="sub-claro">—</span>
@@ -8,8 +20,27 @@ function Valor({ campo, valor, nomina }: { campo: Campo; valor: ValorCampo | und
     return <>{t ? `${t.nombre} · ${t.rut}` : String(valor)}</>
   }
   if ((campo.tipo === 'foto' || campo.tipo === 'escaneo' || campo.tipo === 'adjunto') && Array.isArray(valor)) {
-    return <span className="fotos-detalle">{(valor as string[]).map((v, i) => (v.startsWith('data:image/')
-      ? <img key={i} src={v} alt={`${campo.etiqueta} ${i + 1}`} /> : <span key={i}>Adjunto {i + 1}</span>))}</span>
+    if (!valor.length) return <span className="sub-claro">—</span>
+    return <span className="fotos-detalle">{(valor as string[]).map((v, i) => (campo.tipo !== 'adjunto' && v.startsWith('data:image/')
+      ? <img key={i} src={v} alt={`${campo.etiqueta} ${i + 1}`} /> : <Adjunto key={i} valor={v} n={i + 1} />))}</span>
+  }
+  if (campo.tipo === 'checklist' && Array.isArray(valor)) return <>{valor.length ? (valor as string[]).join(', ') : '—'}</>
+  if (campo.tipo === 'sna' && typeof valor === 'object') {
+    const r = valor as Record<string, string>
+    return (
+      <div className="sna">
+        {(campo.items ?? Object.keys(r)).map((item, i) => (
+          <div key={item} className={`sna-fila ${r[item] === 'NO' ? 'en-no' : ''}`}>
+            <span className="sna-item"><b>{i + 1}.</b> {item} {campo.criticos?.includes(item) && <span className="critico" title="Ítem crítico">★</span>}</span>
+            <strong>{RESPUESTA[r[item]] ?? '—'}</strong>
+          </div>
+        ))}
+      </div>
+    )
+  }
+  if (campo.tipo === 'prueba' && typeof valor === 'object') {
+    const r = valor as Record<string, unknown>
+    return <>{(campo.preguntas ?? []).map((q, i) => <p key={i}>{i + 1}. {q.texto} <b>{q.opciones[Number(r[String(i)])] ?? '—'}</b></p>)}</>
   }
   if (typeof valor === 'object') return <code>{JSON.stringify(valor)}</code>
   return <>{String(valor)}</>
@@ -21,7 +52,8 @@ export function DetalleRegistro({ registro }: { registro: RegistroDetalle }) {
     <div className="detalle-registro">
       <p>
         <b>Faena:</b> {registro.servicio ?? '—'} · <b>Registró:</b> {registro.usuario} ·{' '}
-        <b>Integridad:</b> {registro.integro ? '✔ íntegro (huella SHA-256 coincide)' : '✖ el contenido cambió después de crearse'}
+        <b>Integridad:</b> {INTEGRIDAD(registro.integro)}
+        {registro.validado_por && <> · <b>Validó:</b> {registro.validado_por}</>}
       </p>
       <dl>
         {registro.campos.map((c) => (
@@ -38,6 +70,10 @@ export function DetalleRegistro({ registro }: { registro: RegistroDetalle }) {
                   </tbody>
                 </table></div>
               ) : <Valor campo={c} valor={registro.valores[c.id]} nomina={registro.nomina} />}
+              {!!registro.valores[clave.obs(c.id)] && <p><b>Observación:</b> {String(registro.valores[clave.obs(c.id)])}</p>}
+              {Array.isArray(registro.valores[clave.fotos(c.id)]) && (
+                <Valor campo={{ ...c, tipo: 'foto', etiqueta: `Evidencia: ${c.etiqueta}` }} valor={registro.valores[clave.fotos(c.id)]} nomina={registro.nomina} />
+              )}
               {registro.resultado?.[c.id] && (
                 <p>Puntaje: {registro.resultado[c.id].puntaje} % · {registro.resultado[c.id].aprobado ? 'Aprobada' : 'Reprobada'}</p>
               )}
@@ -45,7 +81,7 @@ export function DetalleRegistro({ registro }: { registro: RegistroDetalle }) {
           </div>
         ))}
       </dl>
-      {registro.hash_sha256 && <p className="sub-claro">Huella: <code>{registro.hash_sha256}</code></p>}
+      {registro.hash_sha256 && <p className="sub-claro">Huella: <code style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{registro.hash_sha256}</code></p>}
     </div>
   )
 }

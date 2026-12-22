@@ -79,6 +79,11 @@ export function crearMockApi(retardoMs = 250): ApiService {
     return { trabajador: fichas.map((t) => t.nombre).join(', ') || '—', trabajadores: fichas.map(({ id, nombre }) => ({ id, nombre })),
       servicio_id: r.servicio_id || null, servicio: servicios.find((s) => s.id === r.servicio_id)?.nombre ?? null }
   }
+  const documentoDe = new Map<number, number>()
+  const diaDe = (r: Registro) => r.fecha_jornada ?? r.automaticos.fecha
+  /** B-08: un registro rechazado no da la tarea por hecha. */
+  const cumplida = (t: TareaProgramada, dia: string) => registros.some((r) => r.formato_id === t.formato_id
+    && r.servicio_id === t.servicio_id && r.estado !== 'RECHAZADO' && diaDe(r) === dia)
   const usuarioActual = () => usuarios.find((u) => u.id === sesionActual) ?? usuarios[0]
   const hoyIso = () => new Date().toISOString().slice(0, 10)
   const sumarDias = (iso: string, n: number) => {
@@ -440,14 +445,24 @@ export function crearMockApi(retardoMs = 250): ApiService {
       if (!version) throw new ApiError('Versión de formato inexistente', 400)
       // El backend vuelve a validar: no confía en la validación del navegador.
       const errores = validarValores(version.campos, datos.valores)
-      if (Object.keys(errores).length) throw new ApiError('El registro tiene campos incompletos', 400)
+      if (Object.keys(errores).length) throw new ApiError('El registro tiene campos incompletos', 400, { errores })
 
       if (datos.id_cliente) {
         const previo = registros.find((r) => r.id_cliente === datos.id_cliente)
         if (previo) return esperar(previo)
       }
-      const registro: Registro = { ...datos, id: registros.length + 1, estado: 'ENVIADO', creado: new Date().toISOString() }
-      registros = [...registros, registro]
+      const original = datos.corrige ? registros.find((r) => r.id === datos.corrige) : undefined
+      if (datos.corrige) {
+        if (!original) throw new ApiError('El registro que quieres corregir no existe', 404)
+        if (original.estado !== 'RECHAZADO') throw new ApiError('Solo se corrige un registro rechazado', 409)
+        if (original.correccion) throw new ApiError('Este registro ya fue corregido', 409)
+      }
+      const registro: Registro = { ...datos, id: registros.length + 1, estado: 'ENVIADO', creado: new Date().toISOString(),
+        fecha_jornada: original ? original.fecha_jornada ?? original.automaticos.fecha : null }
+      registros = [...registros.map((r) => (r.id === original?.id ? { ...r, correccion: registro.id } : r)), registro]
+      const docOriginal = documentos.find((d) => original && d.id === documentoDe.get(original.id))
+      if (docOriginal) docOriginal.obligatorio = false
+      documentoDe.set(registro.id, documentos.length + 100)
       // El registro queda guardado en la carpeta del formato.
       const carpeta = carpetas.find((c) => c.id === f.carpeta_id)
       documentos.push({
@@ -458,18 +473,24 @@ export function crearMockApi(retardoMs = 250): ApiService {
       return esperar(registro)
     },
 
-    async listarRegistros(usuario) {
+    async listarRegistros(usuario, desde) {
       const fichas = fichasDe(usuario)
       return esperar(registros.filter((r) => puedeAccederEmpresa(usuario, r.empresa_id)
         && (usuario.rol !== 'TRABAJADOR' || idsParticipantes(camposDe(r), r.valores).some((id) => fichas.includes(id)))
-        && (!limitado(usuario) || !r.servicio_id || faenaVisible(usuario, r.servicio_id))).map((r) => ({ ...r, formato: buscarFormato(r.formato_id).nombre })))
+        && (!limitado(usuario) || !r.servicio_id || faenaVisible(usuario, r.servicio_id)) && (!desde || diaDe(r) >= desde))
+        .map(({ valores: _sinImagenes, ...r }) => ({ ...r, formato: buscarFormato(r.formato_id).nombre })))
+    },
+    async paginaRegistros(usuario, pagina) {
+      const todos = (await this.listarRegistros(usuario)).sort((a, b) => b.id - a.id)
+      return { total: todos.length, pagina, paginas: Math.max(1, Math.ceil(todos.length / 20)), resultados: todos.slice((pagina - 1) * 20, pagina * 20) }
     },
 
     async validarRegistro(id, estado, motivo) {
       const r = registros.find((x) => x.id === id)
       if (!r) throw new ApiError('Registro no encontrado', 404)
       if (estado === 'RECHAZADO' && !motivo?.trim()) throw new ApiError('Indica el motivo del rechazo', 400)
-      const actualizado: Registro = { ...r, estado }
+      if (r.estado !== 'ENVIADO') throw new ApiError('El registro ya fue validado', 409)
+      const actualizado: Registro = { ...r, estado, motivo: motivo?.trim() || null, validado_por: usuarioActual().nombre }
       registros = registros.map((x) => (x.id === id ? actualizado : x))
       auditar(estado, 'registro', motivo ?? '', r.empresa_id)
       return esperar(actualizado)
@@ -555,7 +576,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
       for (let dia = desde; dia <= hasta; dia = sumarDias(dia, 1)) {
         for (const t of tareas.filter((x) => faenaVisible(u, x.servicio_id))) {
           if (!ocurreEl(t, dia)) continue
-          const hecho = registros.some((r) => r.formato_id === t.formato_id && r.servicio_id === t.servicio_id && r.automaticos.fecha === dia)
+          const hecho = cumplida(t, dia)
           eventos.push({ ...t, tarea_id: t.id, fecha: dia, estado: hecho ? 'CUMPLIDA' : dia < hoy ? 'ATRASADA' : 'PENDIENTE' })
         }
       }
@@ -644,7 +665,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
     async estadoCierre(servicioId, fecha) {
       const dia = fecha ?? hoyIso()
       const pendientes = tareas.filter((t) => t.servicio_id === servicioId && ocurreEl(t, dia)
-        && !registros.some((r) => r.formato_id === t.formato_id && r.servicio_id === servicioId && r.automaticos.fecha === dia))
+        && !cumplida(t, dia))
         .map((t) => ({ tarea_id: t.id, codigo: t.codigo, formato: t.formato, hora: t.hora }))
       return esperar({ servicio_id: servicioId, fecha: dia, pendientes,
         cierre: cierres.find((c) => c.servicio_id === servicioId && c.fecha === dia) ?? null,

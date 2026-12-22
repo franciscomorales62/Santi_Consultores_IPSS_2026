@@ -1,13 +1,14 @@
 import { useCallback, useState, type FormEvent } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { ApiError } from '../api/types'
 import { useApi } from '../api/ApiContext'
 import { useUsuario } from '../auth/AuthContext'
 import { FormularioFormato } from '../components/FormularioFormato'
 import { useCarga } from '../hooks/useCarga'
-import type { DatosAutomaticos, Formato, Registro, Servicio, Trabajador, ValorCampo } from '../types'
+import type { DatosAutomaticos, Formato, Registro, RegistroDetalle, Servicio, Trabajador, ValorCampo } from '../types'
 import { versionActual } from '../utils/constructor'
 import { horaActual, hoyIso } from '../utils/formatos'
-import { resultadoChecklist, validarRegistro, valoresIniciales, type Errores, type Valores } from '../utils/validacion'
+import { resultadoChecklist, validarRegistro, valoresIniciales, valoresParaCorregir, type Errores, type Valores } from '../utils/validacion'
 import { encolar, esErrorDeRed, esSesionVencida, nuevoIdCliente } from '../utils/colaSinConexion'
 
 function dispositivo(): string {
@@ -33,22 +34,30 @@ function obtenerGps(): Promise<string | null> {
   })
 }
 
-function Llenado({ formato, nomina, servicio }: { formato: Formato; nomina: Trabajador[]; servicio?: Servicio }) {
+function Llenado({ formato, nomina, servicio, original }: {
+  formato: Formato; nomina: Trabajador[]; servicio?: Servicio; original?: RegistroDetalle | null
+}) {
   const [sinConexion, setSinConexion] = useState(false)
   // RF_16: un identificador por registro; si se reintenta o se sincroniza después, el servidor no lo duplica.
   const [idCliente] = useState(nuevoIdCliente)
   const api = useApi()
   const usuario = useUsuario()
   const version = versionActual(formato)!
-  const [valores, setValores] = useState<Valores>(() => valoresIniciales(version.campos, nomina))
+  const [valores, setValores] = useState<Valores>(() => (original ? valoresParaCorregir(version.campos, original.valores) : valoresIniciales(version.campos, nomina)))
   const [errores, setErrores] = useState<Errores>({})
   const [enviando, setEnviando] = useState(false)
   const [errorApi, setErrorApi] = useState<string | null>(null)
   const [guardado, setGuardado] = useState<Registro | null>(null)
 
   function cambiar(id: string, valor: ValorCampo) {
+    const nuevos = { ...valores, [id]: valor }
     setValores((v) => ({ ...v, [id]: valor }))
-    if (errores[id]) setErrores(({ [id]: _quitado, ...resto }) => resto)
+    if (!Object.keys(errores).length) return
+    // Se quitan los avisos ya resueltos de este campo (también los de sus filas); los demás siguen a la vista.
+    const vigentes = validarRegistro(version.campos, nuevos)
+    setErrores(Object.fromEntries(Object.entries(errores)
+      .map(([k, m]) => [k, k === id || k.startsWith(`${id}.`) || k.startsWith(`${id}__`) ? vigentes[k] : m])
+      .filter(([, m]) => m)))
   }
 
   async function enviar(e: FormEvent) {
@@ -71,6 +80,7 @@ function Llenado({ formato, nomina, servicio }: { formato: Formato; nomina: Trab
         formato_id: formato.id, codigo: formato.codigo, version: version.version, empresa_id: usuario.empresa_id ?? 0,
         // H-03: la faena elegida (o la asignada); sin faena el servidor usa la única asignada.
         servicio_id: servicio?.id ?? 0, usuario_id: usuario.id, valores, automaticos, id_cliente: idCliente,
+        ...(original ? { corrige: original.id } : {}),
       }
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         await encolar(datos, usuario)
@@ -86,7 +96,12 @@ function Llenado({ formato, nomina, servicio }: { formato: Formato; nomina: Trab
         setSinConexion(true)
       }
     } catch (err) {
-      setErrorApi((err as Error).message)
+      // B-10: el servidor indica qué campo falló; se muestra junto a él.
+      const delServidor = err instanceof ApiError ? err.datos?.errores as Errores | undefined : undefined
+      if (delServidor && Object.keys(delServidor).length) {
+        setErrores(delServidor)
+        setErrorApi(`Revisa ${Object.keys(delServidor).length} campo(s) marcados en rojo.`)
+      } else setErrorApi((err as Error).message)
     } finally {
       setEnviando(false)
     }
@@ -142,6 +157,11 @@ function Llenado({ formato, nomina, servicio }: { formato: Formato; nomina: Trab
           <dt>Fecha</dt><dd>{hoyIso()} · automática</dd>
         </dl>
       </header>
+      {original && (
+        <p className="aviso aviso-error">
+          Corrección del registro N.º {original.id}. Motivo del rechazo: {original.motivo}. Las firmas se piden otra vez.
+        </p>
+      )}
       <FormularioFormato campos={version.campos} valores={valores} errores={errores} nomina={nomina} onCambio={cambiar} />
       {errorApi && <p className="error sacudir" role="alert" key={errorApi}>{errorApi}</p>}
       <div className="barra-envio">
@@ -157,17 +177,19 @@ function Llenado({ formato, nomina, servicio }: { formato: Formato; nomina: Trab
 /** Pantalla de llenado de cualquier formato publicado (pauta, etapa 3). */
 export function LlenarFormato() {
   const { id } = useParams()
+  const corrige = Number(useSearchParams()[0].get('corrige')) || null
   const api = useApi()
   const usuario = useUsuario()
   const cargar = useCallback(
-    () => Promise.all([api.listarFormatos(), api.listarTrabajadores(usuario), api.listarServicios(usuario)]),
-    [api, usuario],
+    () => Promise.all([api.listarFormatos(), api.listarTrabajadores(usuario), api.listarServicios(usuario),
+      corrige ? api.obtenerRegistro(corrige) : null]),
+    [api, usuario, corrige],
   )
   const { datos, error, cargando } = useCarga(cargar)
   const [elegida, setElegida] = useState<number | null>(null)
   if (cargando) return <p className="cargando">Cargando…</p>
   if (error) return <p className="error">{error}</p>
-  const [formatos, nominaTotal, servicios] = datos!
+  const [formatos, nominaTotal, servicios, original] = datos!
   const formato = formatos.find((f) => f.id === Number(id))
   if (!formato || formato.estado !== 'PUBLICADO' || !versionActual(formato)) {
     return <section><h1>Formato no disponible</h1><p>Este formato no está publicado.</p><Link to="/tareas">Volver</Link></section>
@@ -175,14 +197,17 @@ export function LlenarFormato() {
   if (usuario.rol === 'SUPERVISOR' && servicios.length === 0) {
     return <section><h1>{formato.nombre}</h1><p>No tienes faenas asignadas. Pide al administrador que te asigne una para poder registrar.</p><Link to="/tareas">Volver</Link></section>
   }
+  if (original && (original.estado !== 'RECHAZADO' || original.correccion || original.formato_id !== formato.id)) {
+    return <section><h1>{formato.nombre}</h1><p>Este registro no se puede corregir: ya fue corregido o no está rechazado.</p><Link to="/registros">Volver</Link></section>
+  }
   // H-03: la faena es la asignada; si hay varias (o ninguna asignada), se elige antes de llenar.
   const propias = usuario.servicios_ids?.length ? servicios.filter((s) => usuario.servicios_ids!.includes(s.id)) : servicios
-  const servicioId = elegida ?? usuario.servicio_id ?? (propias.length === 1 ? propias[0].id : null)
+  const servicioId = original?.servicio_id || (elegida ?? usuario.servicio_id ?? (propias.length === 1 ? propias[0].id : null))
   const servicio = servicios.find((s) => s.id === servicioId)
   const nomina = servicio ? nominaTotal.filter((t) => t.servicio_id === servicio.id) : nominaTotal
   return (
     <>
-      {propias.length > 1 && (
+      {propias.length > 1 && !original?.servicio_id && (
         <div className="campo selector-faena">
           <label htmlFor="faena">Faena</label>
           <select id="faena" value={servicioId ?? ''} onChange={(e) => setElegida(Number(e.target.value) || null)}>
@@ -191,7 +216,7 @@ export function LlenarFormato() {
           </select>
         </div>
       )}
-      <Llenado key={servicioId ?? 0} formato={formato} nomina={nomina} servicio={servicio} />
+      <Llenado key={servicioId ?? 0} formato={formato} nomina={nomina} servicio={servicio} original={original} />
     </>
   )
 }

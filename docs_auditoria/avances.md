@@ -1,0 +1,180 @@
+# Avances · Bitácora del código
+
+| | |
+|---|---|
+| **Fecha** | 22-12-2026 |
+| **Rama** | `cierre-final` (sin push; `main` no se ha tocado) |
+| **Punto de partida** | commit `ad5f58c` |
+| **Etapa 1** | commit `89e1d5e` |
+| **Etapa 2** | commit `f7ddc85` |
+| **Etapa 3** | commit `feat: etapa 3 de la hoja de ruta` |
+| **Pendiente** | Etapas 4 a 8 de la [hoja de ruta](HOJA_DE_RUTA.md) |
+
+Bitácora resumida de lo trabajado en el código: qué cambió, qué mejoró y qué se eliminó. Se agrega una sección al terminar cada etapa. Los códigos `B-xx` corresponden a los hallazgos del [informe de brechas](INFORME_BRECHAS_2.md).
+
+## Resumen
+
+| | Inicio | Etapa 1 | Etapa 2 | Etapa 3 |
+|---|:-:|:-:|:-:|:-:|
+| Pruebas del backend | 216 | 228 | 241 | 262 |
+| Pruebas del frontend | 191 | 204 | 209 | 219 |
+| Hallazgos resueltos | – | B-01, B-02, B-05, B-06, B-28, B-36, B-41 y parte de B-20 | B-03, B-04, B-12, B-13, B-19, B-37 y el resto de B-20 | B-08, B-09, B-10, B-11, B-26, B-29, B-31, B-32, B-33, B-35 y el resto de B-12 |
+
+- No se eliminó ningún archivo del proyecto. Se reemplazaron o quitaron partes del código, detalladas en cada etapa.
+- El archivo de estilos `frontend/src/index.css` no cambió, y no se agregaron librerías.
+- Las migraciones solo agregan campos y enlaces; no borran datos.
+
+---
+
+## Etapa 0 · Preparación
+
+No modificó el código de la aplicación.
+
+- Se creó la rama `cierre-final`.
+- Se levantó un entorno de pruebas aislado, con PostgreSQL y datos ficticios.
+- Se guardó la línea base: resultados de las pruebas, compilación y revisión de código.
+- Se tomaron 87 capturas de todas las pantallas, por rol, en celular (360 px) y escritorio, para comprobar que el diseño validado no cambie.
+
+---
+
+## Etapa 1 · Acceso, sesiones y dueño de los registros
+
+### Cambios y mejoras
+
+| Hallazgo | Antes | Ahora |
+|---|---|---|
+| **B-01** Bloqueo por intentos | Se eludía si la persona tenía cuentas en varias empresas | Cinco claves erróneas bloquean todas sus cuentas por 15 minutos. Hay además un límite de fallos por dirección IP |
+| **B-02** Cerrar sesión | Tras una renovación, un token anterior podía seguir sirviendo | Ningún token anterior permite renovar la sesión |
+| **B-36** Renovación simultánea | Varias solicitudes a la vez podían fallar | Todas comparten una sola renovación |
+| **B-05** Clave inicial | Solo la pantalla obligaba a cambiarla | La API rechaza el resto de las operaciones hasta cambiarla. Cambiar o restablecer la clave cierra las demás sesiones |
+| **B-06** Registros sin conexión | Podían enviarse a nombre de otra persona que usara el mismo dispositivo | Cada persona ve y envía solo los suyos, y se guardan cifrados (requiere HTTPS) |
+| **B-20** Bitácora | No decía qué cambió ni la IP real | Indica el rol anterior y el nuevo, los cambios de clave y la IP real |
+| **B-28** Inactividad | El panel abierto mantenía la sesión para siempre | La sesión se cierra a los 30 minutos sin actividad de la persona, con un aviso en el ingreso |
+| **B-41** Documentos del trabajador | Su pantalla solo mostraba un error de permisos | Ve sus documentos. Se detectó durante esta etapa |
+
+### Eliminado o reemplazado
+
+- La respuesta vacía `204` de `POST /api/auth/cambiar-clave/`. Ahora responde `200` con tokens nuevos.
+- La clase estándar de autenticación JWT. La reemplaza una propia, que además exige cambiar la clave inicial.
+- El conteo de intentos fallidos por cuenta individual.
+- La cola sin conexión común a todos los usuarios del dispositivo.
+- El uso directo de la IP de la conexión en la bitácora, que detrás de nginx era la del proxy.
+- La petición de la nómina desde la pantalla de documentos del trabajador.
+- Una prueba que exigía que el bloqueo en una empresa no afectara a la otra. Se cambió para exigir lo contrario, según B-01.
+
+### Archivos nuevos
+
+| Archivo | Para qué sirve |
+|---|---|
+| `backend/usuarios/autenticacion.py` | Autenticación y renovación de sesiones |
+| `backend/usuarios/red.py` | Obtener la IP real detrás de un proxy |
+| `backend/config/pruebas.py` | Configuración de las pruebas automáticas |
+| `backend/usuarios/migrations/0015_intentos_ultimo_fallo.py` | Fecha del último intento fallido |
+| `frontend/src/auth/inactividad.ts` | Cierre de sesión por inactividad |
+| `frontend/src/utils/cifradoLocal.ts` | Cifrado de los registros pendientes |
+| `backend/usuarios/test_etapa1_acceso.py`, `frontend/src/test/etapa1.test.tsx` | Pruebas de la etapa |
+
+También se agregaron las variables `DJANGO_PROXIES` y `SANTIAPP_LIMITE_INGRESOS` a `.env.example`.
+
+---
+
+## Etapa 2 · Documentos, trabajadores y faenas
+
+### Cambios y mejoras
+
+| Hallazgo | Antes | Ahora |
+|---|---|---|
+| **B-03** Documentos del trabajador | Se buscaban por nombre: dos personas con el mismo nombre compartían documentos | Se reconocen por el RUT de su ficha. Los dudosos quedan "Por asignar" para que los resuelva el administrador |
+| **B-04** Alcance del supervisor | Veía nómina, registros y calendario de faenas ajenas, y podía enviarles registros | Solo accede a sus faenas asignadas; sin asignación, a ninguna. Un único filtro rige en toda la API |
+| **B-12** Archivo de los registros | Quedaban a nombre de quien los llenaba y sin botón de descarga | Quedan en los documentos de todos los participantes y se descargan desde la carpeta |
+| **B-13** Datos del documento | Sin faena y con un solo trabajador | Faena y varios trabajadores en la carga individual y masiva, con filtros por ambos |
+| **B-19** Registros del trabajador | No tenía la pantalla | Ve sus registros. En los grupales, solo su fila |
+| **B-37, B-20** Rutas antiguas | Permitían modificar carpetas base y descargar sin dejar rastro | Aplican las mismas reglas y auditoría que las rutas nuevas |
+
+Otras mejoras:
+
+- El supervisor sin faenas ve un aviso, y "Faenas y nómina" muestra quiénes están sin asignar.
+- En el celular, la tabla del detalle de un registro ya no se sale de la tarjeta.
+- Los datos de demostración crean la ficha en la nómina de las cuentas de trabajador.
+
+### Eliminado o reemplazado
+
+- La búsqueda de documentos por el nombre del trabajador.
+- Los filtros por empresa repetidos en cada consulta. Los reemplaza el filtro único de faenas permitidas.
+- El acceso del supervisor sin asignación a todas las faenas.
+- La entrega de la nómina completa de la empresa en el detalle de un registro. Ahora incluye solo a quienes aparecen en él.
+- La selección del trabajador por nombre al subir un documento. Ahora se elige su ficha, con el RUT a la vista.
+- El nombre de quien llena el registro como "trabajador" del documento.
+
+El campo de texto `trabajador` se conserva en la base como dato histórico. Las rutas documentales antiguas tampoco se retiraron, porque las usan las pruebas de aislamiento entre empresas.
+
+### Archivos nuevos
+
+| Archivo | Para qué sirve |
+|---|---|
+| `backend/usuarios/migrations/0016_documento_faena_trabajadores.py` | Agrega faena y trabajadores al documento, y enlaza los existentes cuando no hay dudas |
+| `backend/operacion/tests_etapa2.py`, `frontend/src/test/etapa2.test.tsx` | Pruebas de la etapa |
+
+Se agregó la operación `PATCH /api/documentos/{id}/` para asignar documentos. El detalle de la API está en el [contrato](../docs/CONTRATO_API.md), versión 2.3.
+
+---
+
+## Etapa 3 · Firma, formularios y registros
+
+### Cambios y mejoras
+
+| Hallazgo | Antes | Ahora | Código principal |
+|---|---|---|---|
+| **B-08** Rechazados | Contaban como cumplidos y no se podían corregir | Vuelven a quedar pendientes, muestran el motivo y se corrigen con un registro nuevo enlazado al original | `api.py`: `cumplidos`, `registro_por_corregir`; `Registros.tsx`, `LlenarFormato.tsx` |
+| **B-09** Asistencia | "Presente" se aceptaba sin firma | "Presente" exige firma y "Ausente" no | `reglas.py`: `error_asistencia`; `validacion.ts`: `errorAsistencia` |
+| **B-10, B-11** Firma | El error no indicaba el campo y el trazo mínimo era distinto en cada lado | Error junto a su campo, mismo mínimo de trazo y límite de 1200 × 600 px | `reglas.py`; `FirmaPad.tsx`: `pixelesDeTinta` |
+| **B-12** PDF del registro | Se generaba en cada descarga | Se archiva en la carpeta al enviar y se actualiza al validar | `pdf_registro.py`: `archivar_pdf` |
+| **B-26** Integridad | La huella cubría solo las respuestas | Cubre también autor, faena, versión, fechas y validación. Los archivos cargados se comprueban al descargarlos | `pdf_registro.py`: `huella`, `verificar`; `estructura_documental.py`: `entregar_documento` |
+| **B-29** Peso de las listas | Incluían todas las imágenes | Sin imágenes y por páginas. Las fotos se reducen a 1600 px al tomarlas | `api.py`: `registro_json`; `archivos.ts`: `comprimirFoto` |
+| **B-31, B-32, B-33** Validación | No se revisaban fotos, listas ni Sí/No/N.A.; del adjunto se guardaba solo el nombre | El servidor los valida, el adjunto conserva su contenido y se avisan los trabajadores repetidos antes de enviar | `reglas.py`: `error_fotos`, `error_adjuntos`; `FotoInput.tsx` |
+| **B-35** Detalle | Mostraba datos sin formato | Respuestas legibles, observaciones, fotos y adjuntos descargables | `DetalleRegistro.tsx` |
+
+Otras correcciones encontradas en el camino:
+
+- Al escanear, un PDF ya digitalizado perdía su contenido. Ahora se guarda completo.
+- Si un escaneo llegaba con varios archivos, el servidor guardaba solo el primero sin avisar. Ahora lo rechaza.
+- En el celular, la huella del detalle ya no se sale de la tarjeta.
+- La prueba de B-02 fallaba a veces con el equipo cargado porque dependía de una espera fija. Se corrigió la prueba; el código de sesión no cambió.
+
+### Eliminado o reemplazado
+
+- El conteo de registros rechazados como tareas cumplidas en calendario, cierre y avance de faenas.
+- El envío de las respuestas e imágenes en la lista de registros. Se piden al abrir el detalle.
+- El recorrido de todos los registros para encontrar los de un trabajador. Ahora se usa el enlace con su ficha.
+- El guardado de adjuntos y PDF escaneados solo por su nombre.
+- El texto JSON en el detalle del registro.
+- El aviso "alterado" en registros antiguos sin huella. Ahora dice "sin huella".
+- La pérdida del nombre de quien validó un registro si se eliminaba su cuenta. Ahora la base impide eliminar esa cuenta.
+- Las funciones repetidas de lectura de archivos, reunidas en `archivos.ts`.
+
+### Archivos nuevos
+
+| Archivo | Para qué sirve |
+|---|---|
+| `backend/operacion/migrations/0005_correccion_y_huella_ampliada.py` | Enlace con la corrección, fecha de jornada y huellas nuevas |
+| `backend/operacion/tests_etapa3.py`, `frontend/src/test/etapa3.test.tsx` | Pruebas de la etapa |
+
+El detalle de la API está en el [contrato](../docs/CONTRATO_API.md), versión 2.4.
+
+---
+
+## Antes de publicar
+
+1. Enviar los registros pendientes de todos los dispositivos. Las asistencias "Presente" sin firma y los adjuntos antiguos guardados solo con su nombre serán rechazados.
+2. Respaldar la base de datos: hay tres migraciones nuevas (`usuarios/0015`, `usuarios/0016` y `operacion/0005`).
+3. Asignar faenas a los supervisores. Sin ellas no pueden registrar.
+4. Revisar que cada trabajador con cuenta tenga una ficha en la nómina con el mismo RUT.
+5. Resolver los documentos "Por asignar".
+6. Avisar que todas las personas tendrán que iniciar sesión de nuevo una vez.
+7. Usar HTTPS. Sin él, los registros pendientes se guardan sin cifrar en el dispositivo.
+8. Si hay un proxy con certificado delante de nginx, definir `DJANGO_PROXIES=2`.
+
+**Por confirmar con la clienta:**
+
+- El prevencionista sin faenas asignadas sigue viendo toda la empresa.
+- Al corregir un registro rechazado, las firmas se piden otra vez.

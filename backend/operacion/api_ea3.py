@@ -14,7 +14,7 @@ from usuarios.permisos_empresa import TRABAJADOR
 from usuarios.red import ip_cliente
 
 from .api import (
-    CODIGO_ROL, documentos_visibles, empresa_permitida, empresas_visibles, error, fecha_o_nada, nombre_de, puede,
+    CODIGO_ROL, cumplidos, documentos_visibles, empresa_permitida, empresas_visibles, error, fecha_o_nada, nombre_de, puede,
     registros_visibles, rol_actual, servicios_visibles,
 )
 from .models import Bitacora, Formato, Observacion, Registro, Requisito, TareaProgramada
@@ -265,9 +265,8 @@ class CalendarioView(APIView):
             error(f'Rango no válido (máximo {MAX_DIAS_CALENDARIO} días)')
         tareas = list(TareaProgramada.objects.filter(servicio__in=servicios_visibles(request.user))
                       .select_related('servicio', 'formato'))
-        hechos = set(Registro.objects.filter(empresa__in=empresas_visibles(request.user), creado__date__gte=desde,
-                                             creado__date__lte=hasta)
-                     .values_list('formato_id', 'servicio_id', 'creado__date'))
+        hechos = set(cumplidos().filter(empresa__in=empresas_visibles(request.user), dia__gte=desde, dia__lte=hasta)
+                     .values_list('formato_id', 'servicio_id', 'dia'))
         eventos = []
         dia = desde
         while dia <= hasta:

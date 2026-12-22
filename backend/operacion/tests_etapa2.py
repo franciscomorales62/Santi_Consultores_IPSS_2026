@@ -125,8 +125,8 @@ class DocumentosPorTrabajadorTests(Etapa2Base):
         lista = self.client.get('/api/registros/').data
         detalle = self.client.get(f'/api/registros/{rid}/').data
         self.assertEqual([r['id'] for r in lista], [rid])
-        for r in (lista[0], detalle):
-            self.assertEqual([f['trabajador'] for f in r['valores']['asistentes']], [self.ficha_trabajador.pk])
+        self.assertNotIn('valores', lista[0])
+        self.assertEqual([f['trabajador'] for f in detalle['valores']['asistentes']], [self.ficha_trabajador.pk])
         self.assertEqual([t['id'] for t in detalle['nomina']], [self.ficha_trabajador.pk])
         self.assertTrue(detalle['integro'])
         self.assertEqual(self.client.get(f'/api/registros/{ajeno}/').status_code, 404)

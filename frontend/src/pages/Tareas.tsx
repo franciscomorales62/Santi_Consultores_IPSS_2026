@@ -4,18 +4,21 @@ import { useApi } from '../api/ApiContext'
 import { useUsuario } from '../auth/AuthContext'
 import { useCarga } from '../hooks/useCarga'
 import { NOMBRE_DEPTO } from '../utils/documentos'
-import { avanceDiario, NOMBRE_FRECUENCIA, tareasDelDia, type EstadoTarea } from '../utils/formatos'
+import { avanceDiario, hoyIso, NOMBRE_FRECUENCIA, tareasDelDia, type EstadoTarea } from '../utils/formatos'
 
 const TEXTO_ESTADO: Record<EstadoTarea, string> = {
   PENDIENTE: 'Pendiente', ATRASADA: 'Atrasada', HECHA: 'Realizada', A_DEMANDA: 'Cuando corresponda',
 }
+
+/** Se pide desde ayer: el día del dispositivo y el del servidor pueden no coincidir. */
+const ayer = () => hoyIso(new Date(Date.now() - 24 * 60 * 60 * 1000))
 
 /** App del supervisor: tareas del día (pauta, etapa 3). Solo muestra lo que el administrador publicó. */
 export function Tareas() {
   const api = useApi()
   const usuario = useUsuario()
   const cargar = useCallback(
-    () => Promise.all([api.listarFormatos(), api.listarRegistros(usuario), api.listarServicios(usuario)]),
+    () => Promise.all([api.listarFormatos(), api.listarRegistros(usuario, ayer()), api.listarServicios(usuario)]),
     [api, usuario],
   )
   const { datos, error, cargando } = useCarga(cargar)

@@ -6,8 +6,13 @@ import base64
 import binascii
 import io
 import re
+from urllib.parse import unquote
 
-from PIL import Image, UnidentifiedImageError
+from django.core.files.uploadedfile import SimpleUploadedFile
+from PIL import Image, ImageChops, UnidentifiedImageError
+from rest_framework.exceptions import ValidationError
+
+from usuarios.almacenamiento_documental import procesar_archivo
 
 PATRON_CODIGO = re.compile(r'^SC-(PRP|RRHH|OPE|ADM)-[A-Z]{3}-\d{2}$')
 
@@ -64,7 +69,71 @@ def esta_vacio(campo, valor):
 
 
 MAX_FIRMA_BYTES = 200 * 1024
+# El lienzo de firma mide 520 x 160; se deja margen para pantallas de mayor densidad (B-11).
+MAX_FIRMA_ANCHO, MAX_FIRMA_ALTO = 1200, 600
+# Mismos valores que frontend/src/components/campos/FirmaPad.tsx (B-10).
 MIN_PIXELES_TINTA = 30
+MAX_FOTO_PIXELES = 50_000_000
+MAX_ADJUNTOS_BYTES = 10 * 1024 * 1024
+ERRORES_IMAGEN = (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError)
+
+
+def leer_data_url(valor):
+    """(tipo, nombre, contenido) de un archivo enviado como data URL, o None si no lo es."""
+    if not isinstance(valor, str) or not valor.startswith('data:') or ',' not in valor:
+        return None
+    cabecera, datos = valor[5:].split(',', 1)
+    tipo, *parametros = cabecera.split(';')
+    if not parametros or parametros[-1] != 'base64':
+        return None
+    try:
+        contenido = base64.b64decode(datos, validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    nombre = next((unquote(p[5:]) for p in parametros if p.startswith('name=')), '')
+    return tipo, nombre, contenido
+
+
+def error_fotos(valor, admite_pdf=False):
+    """B-32: cada evidencia debe ser una imagen real (o un PDF, si es un escaneo)."""
+    if not isinstance(valor, list):
+        return 'Las fotos no son válidas'
+    for i, v in enumerate(valor, 1):
+        archivo = leer_data_url(v)
+        if archivo is None:
+            return f'El archivo {i} no es válido: vuelve a agregarlo'
+        tipo, _, contenido = archivo
+        if admite_pdf and tipo == 'application/pdf' and contenido.startswith(b'%PDF'):
+            continue
+        try:
+            with Image.open(io.BytesIO(contenido), formats=('JPEG', 'PNG', 'WEBP')) as img:
+                ancho, alto = img.size
+                img.verify()
+        except ERRORES_IMAGEN:
+            return f'La foto {i} no es una imagen válida (JPG o PNG)'
+        if ancho * alto > MAX_FOTO_PIXELES:
+            return f'La foto {i} es demasiado grande'
+    return None
+
+
+def error_adjuntos(valor):
+    """B-31: el adjunto llega con su contenido, no solo con el nombre."""
+    if not isinstance(valor, list):
+        return 'Los adjuntos no son válidos'
+    total = 0
+    for i, v in enumerate(valor, 1):
+        archivo = leer_data_url(v)
+        if archivo is None or not archivo[1]:
+            return f'El adjunto {i} no tiene contenido: vuelve a agregarlo'
+        tipo, nombre, contenido = archivo
+        total += len(contenido)
+        if total > MAX_ADJUNTOS_BYTES:
+            return 'Los adjuntos superan el máximo de 10 MB en total'
+        try:
+            procesar_archivo(SimpleUploadedFile(nombre, contenido, content_type=tipo))
+        except ValidationError:
+            return f'El adjunto "{nombre}" no es válido. Se aceptan PDF, JPG, PNG, DOCX y XLSX'
+    return None
 
 
 def error_firma(valor):
@@ -78,16 +147,18 @@ def error_firma(valor):
     if len(datos) > MAX_FIRMA_BYTES:
         return 'La firma es demasiado grande'
     try:
-        img = Image.open(io.BytesIO(datos))
+        # Abrir solo lee la cabecera: el tamaño se revisa antes de descomprimir la imagen.
+        img = Image.open(io.BytesIO(datos), formats=('PNG',))
+        if img.width > MAX_FIRMA_ANCHO or img.height > MAX_FIRMA_ALTO:
+            return 'La firma es demasiado grande'
         img.load()
-    except (UnidentifiedImageError, OSError, ValueError):
+    except ERRORES_IMAGEN:
         return 'La firma no es una imagen válida'
     rgba = img.convert('RGBA')
-    alfa = rgba.getchannel('A')
-    gris = rgba.convert('L')
+    visible = rgba.getchannel('A').point(lambda a: 255 if a > 40 else 0)
+    oscuro = rgba.convert('L').point(lambda g: 255 if g < 200 else 0)
     # Tinta = píxel visible y oscuro (el lienzo vacío es transparente o blanco).
-    tinta = sum(1 for a, g in zip(alfa.getdata(), gris.getdata()) if a > 40 and g < 200)
-    if tinta < MIN_PIXELES_TINTA:
+    if ImageChops.multiply(visible, oscuro).histogram()[255] < MIN_PIXELES_TINTA:
         return 'La firma está vacía: dibuja tu firma'
     return None
 
@@ -108,6 +179,17 @@ def _validar_simple(campo, valor):
         return 'Responde todos los ítems' if tipo == 'sna' else 'Falta la firma' if tipo == 'firma' else 'Campo obligatorio'
     if tipo == 'firma' and not esta_vacio(campo, valor):
         return error_firma(valor)
+    if tipo == 'lista' and not esta_vacio(campo, valor) and valor not in (campo.get('opciones') or []):
+        return 'Elige una opción de la lista'
+    if tipo == 'checklist' and not esta_vacio(campo, valor):
+        if not isinstance(valor, list) or any(v not in (campo.get('opciones') or []) for v in valor):
+            return 'Elige opciones de la lista'
+    if tipo == 'sna' and valor not in (None, '', {}):
+        items = campo.get('items') or []
+        if not isinstance(valor, dict) or any(i not in items or r not in RESPUESTAS_SNA for i, r in valor.items()):
+            return 'Responde Sí, No o N.A. en cada ítem'
+    if tipo == 'adjunto' and not esta_vacio(campo, valor):
+        return error_adjuntos(valor)
     if tipo == 'prueba' and not esta_vacio(campo, valor):
         respuestas = valor if isinstance(valor, dict) else {}
         if len([k for k in respuestas if respuestas[k] not in (None, '')]) < len(campo.get('preguntas') or []):
@@ -121,9 +203,29 @@ def _validar_simple(campo, valor):
             return f'Mínimo {campo["min"]}'
         if campo.get('max') is not None and n > campo['max']:
             return f'Máximo {campo["max"]}'
-    if tipo in ('foto', 'escaneo') and campo.get('min_fotos') and not esta_vacio(campo, valor):
-        if len(valor if isinstance(valor, list) else []) < campo['min_fotos']:
+    if tipo in ('foto', 'escaneo') and not esta_vacio(campo, valor):
+        if len(valor if isinstance(valor, list) else []) < (campo.get('min_fotos') or 0):
             return f'Se requieren al menos {campo["min_fotos"]} ' + ('documentos' if tipo == 'escaneo' else 'fotos')
+        return error_fotos(valor, admite_pdf=tipo == 'escaneo')
+    return None
+
+
+RESPUESTAS_SNA = ('SI', 'NO', 'NA')
+
+
+def error_asistencia(columnas, columna, fila):
+    """B-09: en una lista de asistencia, quien está "Presente" firma y un "Ausente" no.
+
+    Rige para cualquier tabla con una lista que ofrezca "Presente", también en las versiones ya publicadas."""
+    if columna.get('tipo') != 'firma':
+        return None
+    lista = next((c for c in columnas if c.get('tipo') == 'lista' and 'Presente' in (c.get('opciones') or [])), None)
+    estado = fila.get(lista['id']) if lista else None
+    firmada = not esta_vacio(columna, fila.get(columna.get('id')))
+    if estado == 'Presente' and not firmada:
+        return 'Falta la firma'
+    if estado == 'Ausente' and firmada:
+        return 'Un ausente no firma: borra la firma o cambia la asistencia'
     return None
 
 
@@ -155,7 +257,7 @@ def validar_registro(campos, valores):
                             errores[f'{cid}.{i}.{col.get("id")}'] = 'Este trabajador ya está en la lista'
                         vistos.add(clave)
                 for col in campo.get('columnas') or []:
-                    e = _validar_simple(col, fila.get(col.get('id')))
+                    e = _validar_simple(col, fila.get(col.get('id'))) or error_asistencia(campo['columnas'], col, fila)
                     if e:
                         errores[f'{cid}.{i}.{col.get("id")}'] = e
             continue
@@ -169,6 +271,8 @@ def validar_registro(campos, valores):
                 errores[f'{cid}__obs'] = 'Hay ítems en NO: describe la observación'
             if not isinstance(fotos, list) or not fotos:
                 errores[f'{cid}__fotos'] = 'Hay ítems en NO: agrega una foto de evidencia'
+            elif error_fotos(fotos):
+                errores[f'{cid}__fotos'] = error_fotos(fotos)
     return errores
 
 

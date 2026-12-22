@@ -1,16 +1,8 @@
 import { useId, useState, type ChangeEvent } from 'react'
+import { leerComoDataUrl, leerConNombre, nombreGuardado, validarArchivo } from '../../utils/archivos'
 import { detectarBordes, generarPdf, girar, procesarPagina, type Filtro, type Pagina } from '../../utils/escaneo'
 
 const FILTROS: [Filtro, string][] = [['DOCUMENTO', 'Documento'], ['GRISES', 'Grises'], ['ORIGINAL', 'Color']]
-
-function leer(archivo: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader()
-    r.onload = () => resolve(String(r.result))
-    r.onerror = () => reject(r.error)
-    r.readAsDataURL(archivo)
-  })
-}
 
 let contador = 0
 
@@ -32,16 +24,22 @@ export function Escaner({ onListo, onCancelar }: { onListo(archivos: string[]): 
     const archivos = Array.from(e.target.files ?? [])
     e.target.value = ''
     const imagenes = archivos.filter((a) => a.type.startsWith('image/'))
-    setPdfs((p) => [...p, ...archivos.filter((a) => !a.type.startsWith('image/')).map((a) => a.name)])
+    // B-31: el PDF se guarda con su contenido, no solo con el nombre.
+    const otros = archivos.filter((a) => !a.type.startsWith('image/'))
+    const leidos = await Promise.all(otros.map(leerConNombre))
+    const motivos = otros.map((a, i) => validarArchivo({ nombre: a.name, tamano: a.size, contenido: leidos[i] })
+      ?? (/\.pdf$/i.test(a.name) ? null : 'Solo se aceptan fotos o PDF'))
+    setPdfs((p) => [...p, ...leidos.filter((_, i) => !motivos[i])])
     const nuevas: Pagina[] = await Promise.all(imagenes.map(async (a) => ({
-      id: `p${++contador}`, original: await leer(a), rotacion: 0 as const, filtro: 'DOCUMENTO' as Filtro,
+      id: `p${++contador}`, original: await leerComoDataUrl(a), rotacion: 0 as const, filtro: 'DOCUMENTO' as Filtro,
     })))
     setPaginas((p) => [...p, ...nuevas])
     // Recorte automático: los bordes de la hoja se detectan en segundo plano y se endereza al guardar.
     for (const n of nuevas) {
       detectarBordes(n.original).then((recorte) => cambiar(n.id, { recorte, recortar: !!recorte }))
     }
-    setError(null)
+    const malo = motivos.findIndex(Boolean)
+    setError(malo < 0 ? null : `${otros[malo].name}: ${motivos[malo]}`)
   }
 
   const cambiar = (id: string, cambios: Partial<Pagina>) => setPaginas((ps) => ps.map((p) => (p.id === id ? { ...p, ...cambios } : p)))
@@ -111,12 +109,12 @@ export function Escaner({ onListo, onCancelar }: { onListo(archivos: string[]): 
             </figcaption>
           </figure>
         ))}
-        {pdfs.map((n, i) => (
+        {pdfs.map((pdf, i) => { const n = nombreGuardado(pdf) ?? 'documento.pdf'; return (
           <figure key={n + i} className="pagina pdf">
             <span className="adjunto-nombre">📄 {n}</span>
             <button type="button" className="quitar" aria-label={`Quitar ${n}`} onClick={() => setPdfs((p) => p.filter((_, j) => j !== i))}>×</button>
           </figure>
-        ))}
+        ) })}
         <label htmlFor={idCamara} className="foto-agregar pagina-nueva"><span aria-hidden>📷</span> {paginas.length ? 'Agregar página' : 'Fotografiar página'}</label>
         <input id={idCamara} type="file" className="oculto" accept="image/*" capture="environment" multiple aria-label="Fotografiar página" onChange={agregar} />
       </div>

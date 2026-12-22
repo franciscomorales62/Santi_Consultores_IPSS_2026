@@ -86,11 +86,11 @@ describe('B-04 · alcance del supervisor', () => {
 describe('B-19 · registros del trabajador', () => {
   it('ve la pantalla con los registros en que participa', async () => {
     const api = crearMockApi(0)
-    vi.spyOn(api, 'listarRegistros').mockResolvedValue([{
+    vi.spyOn(api, 'paginaRegistros').mockResolvedValue({ total: 1, pagina: 1, paginas: 1, resultados: [{
       id: 1, formato_id: 1, formato: 'Charla diaria', codigo: 'SC-PRP-CHA-01', version: 1, empresa_id: 1, servicio_id: 1, usuario_id: 3,
-      valores: {}, estado: 'ENVIADO',
+      estado: 'ENVIADO',
       automaticos: { fecha: '2026-12-22', hora: '08:00', usuario: 'Supervisor Andinos', dispositivo: 'x', version_formato: 1, gps: null },
-    }])
+    }] })
     renderApp('/login', api)
     const user = await ingresar('trabajador@andinos.cl')
     await user.click(await screen.findByRole('link', { name: 'Registros' }))
