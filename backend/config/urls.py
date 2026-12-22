@@ -161,9 +161,19 @@ urlpatterns += [
     ruta_empresa('api/asignaciones/', cierre.AsignacionesView.as_view(), name='asignaciones'),
     ruta_empresa('api/asignaciones/<int:pk>/', cierre.AsignacionDetalleView.as_view(), name='asignacion'),
     ruta_empresa('api/registros/<int:pk>/', cierre.RegistroDetalleView.as_view(), name='registro'),
+    ruta_empresa('api/registros/<int:pk>/resolucion/', cierre.ResolucionNegativaView.as_view(), name='registro-resolucion'),
     ruta_empresa('api/registros/<int:pk>/verificar/', cierre.VerificarRegistroView.as_view(), name='registro-verificar'),
     ruta_empresa('api/cumplimiento/', cierre.CumplimientoView.as_view(), name='cumplimiento'),
     ruta_empresa('api/cierres/', cierre.CierreDiarioView.as_view(), name='cierres'),
+    ruta_empresa('api/cierres/<int:pk>/pdf/', cierre.CierrePdfView.as_view(), name='cierre-pdf'),
+]
+
+from operacion import api_capacitacion as capacitacion
+
+urlpatterns += [
+    ruta_empresa('api/capacitaciones/', capacitacion.CapacitacionesView.as_view(), name='capacitaciones'),
+    ruta_empresa('api/capacitaciones/<int:pk>/', capacitacion.CapacitacionDetalleView.as_view(), name='capacitacion'),
+    ruta_empresa('api/reinducciones/', capacitacion.ReinduccionesView.as_view(), name='reinducciones'),
 ]
 
 from rest_framework.permissions import AllowAny as _AllowAny

@@ -24,12 +24,12 @@ describe('tareas del día', () => {
 
   const evento = (f: Formato, estado: EventoCalendario['estado'], extra: Partial<EventoCalendario> = {}): EventoCalendario => ({
     id: f.id, tarea_id: f.id, servicio_id: 1, servicio: 'Faena', formato_id: f.id, codigo: f.codigo, formato: f.nombre, frecuencia: 'DIARIA',
-    fecha_inicio: '2026-11-01', fecha_fin: null, hora: '09:00', responsable: 'SUPERVISOR', fecha: '2026-11-15', estado, ...extra,
+    fecha_inicio: '2026-11-01', fecha_fin: null, hora: '09:00', responsable: 'SUPERVISOR', cargos: [], procedimiento: '', documentos: [], documentos_faltantes: [], fecha: '2026-11-15', estado, ...extra,
   })
   const supervisor = { id: 3, rol: 'SUPERVISOR' as const }
 
   it('solo muestra formatos publicados', () => {
-    expect(tareasDelDia(formatos, [], [], supervisor, AHORA)).toHaveLength(6)
+    expect(tareasDelDia(formatos, [], [], supervisor, AHORA)).toHaveLength(8)
     const pausados = formatos.map((f) => ({ ...f, estado: 'PAUSADO' as const }))
     expect(tareasDelDia(pausados, [evento(charla, 'PENDIENTE')], [], supervisor, AHORA)).toHaveLength(0)
   })
@@ -38,7 +38,7 @@ describe('tareas del día', () => {
     const tareas = tareasDelDia(formatos, [evento(reporte, 'PENDIENTE', { hora: '18:00' }), evento(charla, 'ATRASADA')], [registro(epp)], supervisor, AHORA)
     expect(tareas.slice(0, 2).map((t) => [t.formato.id, t.estado])).toEqual([[charla.id, 'ATRASADA'], [reporte.id, 'PENDIENTE']])
     expect(tareas[tareas.length - 1]).toMatchObject({ formato: { id: epp.id }, estado: 'HECHA' })
-    expect(tareas.filter((t) => t.estado === 'A_DEMANDA')).toHaveLength(3)
+    expect(tareas.filter((t) => t.estado === 'A_DEMANDA')).toHaveLength(5)
   })
 
   it('no toma tareas de otro responsable ni registros ajenos, de otro día o rechazados', () => {

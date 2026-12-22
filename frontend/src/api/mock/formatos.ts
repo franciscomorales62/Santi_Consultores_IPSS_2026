@@ -240,11 +240,51 @@ const OLAS_2_Y_3: Basico[] = [
   ['SC-ADM-REN-01', 'Rendición de gastos con respaldo', 'ADM', 16, 3, ['F', 'E', 'Fo'], 'SEMANAL', 'Supervisor / administración'],
 ]
 
+const CAPACITACION: Campo[] = [
+  { id: 'tipo', etiqueta: 'Tipo', tipo: 'lista', obligatorio: true, opciones: ['Capacitación', 'Reinducción'] },
+  { id: 'lugar', etiqueta: 'Lugar', tipo: 'texto', obligatorio: true },
+  {
+    id: 'asistentes', etiqueta: 'Asistentes', tipo: 'tabla', obligatorio: true, min_filas: 1,
+    columnas: [
+      { id: 'trabajador', etiqueta: 'Trabajador', tipo: 'trabajador', obligatorio: true },
+      { id: 'prueba', etiqueta: 'Prueba de comprensión', tipo: 'prueba', obligatorio: true, de_capacitacion: true },
+      firma('firma', 'Firma'),
+    ],
+  },
+  firma('firma_relator', 'Firma del relator'),
+]
+
+const NEGATIVA: Campo[] = [
+  { id: 'trabajador', etiqueta: 'Trabajador que se niega', tipo: 'trabajador', obligatorio: true },
+  { id: 'tarea', etiqueta: 'Tarea', tipo: 'texto', obligatorio: true },
+  { id: 'riesgo', etiqueta: 'Riesgo detectado', tipo: 'texto_largo', obligatorio: true },
+  { id: 'fotos', etiqueta: 'Fotos del riesgo', tipo: 'foto', obligatorio: false, min_fotos: 1 },
+  { id: 'archivos', etiqueta: 'Archivos de respaldo', tipo: 'adjunto', obligatorio: false },
+  firma('firma_trabajador', 'Firma del trabajador'),
+  { ...firma('firma_supervisor', 'Firma del supervisor'), obligatorio: false, ayuda: 'Solo si el supervisor está presente.' },
+]
+
+/** RF_09: capacitación de ejemplo de la demo. */
+export const capacitacionDemo = {
+  tema: 'Bloqueo de energía, derecho a negarse y EPP', puntaje_minimo: 70,
+  contenido: 'Bloqueo y etiquetado, derecho a negarse ante un riesgo grave e inminente y revisión del EPP.',
+  preguntas: [
+    { texto: '¿Qué debe hacer antes de intervenir un equipo energizado?', opciones: ['Bloquear y etiquetar la fuente de energía', 'Avisar al compañero y comenzar', 'Solo usar guantes'], correcta: 0 },
+    { texto: '¿Puede negarse a realizar una tarea con riesgo grave e inminente?', opciones: ['No, nunca', 'Sí, y debe informarlo al supervisor', 'Solo si lo autoriza el mandante'], correcta: 1 },
+    { texto: '¿Cada cuánto se revisa el EPP?', opciones: ['Una vez al año', 'Antes de cada uso', 'Solo cuando se rompe'], correcta: 1 },
+  ],
+}
+
 export function formatosIniciales(): Formato[] {
   const resto: Formato[] = OLAS_2_Y_3.map(([codigo, nombre, departamento, carpeta_id, ola, captura, frecuencia, llena], i) => ({
     id: 7 + i, codigo, nombre, departamento, carpeta_id, ola, captura, frecuencia, hora_limite: null,
-    llena, firma: '', valida: '', evidencia: '', estado: 'SIN_CONFIGURAR', versiones: [],
+    llena, firma: '', valida: '', evidencia: '', ...(codigo === 'SC-PRP-CAP-01' ? { estado: 'PUBLICADO' as const, versiones: v1(CAPACITACION) } : { estado: 'SIN_CONFIGURAR' as const, versiones: [] }),
   }))
+  const negativa: Formato = {
+    id: 7 + OLAS_2_Y_3.length, codigo: 'SC-PRP-NEG-01', nombre: 'Negativa a realizar una tarea (derecho a saber y a negarse)', departamento: 'PRP', carpeta_id: 7,
+    ola: 2, captura: ['F', 'Fi'], frecuencia: 'POR_EVENTO', hora_limite: null, llena: 'Supervisor o Trabajador', firma: 'Trabajador y supervisor',
+    valida: 'Prevencionista', evidencia: 'Foto', estado: 'PUBLICADO', versiones: v1(NEGATIVA),
+  }
   // Copia profunda para que cada instancia de la API mock parta del mismo estado.
-  return structuredClone([...OLA_1, ...resto])
+  return structuredClone([...OLA_1, ...resto, negativa])
 }

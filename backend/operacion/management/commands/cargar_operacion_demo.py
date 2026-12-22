@@ -73,6 +73,14 @@ class Command(BaseCommand):
                 if formato and formato.estado == Formato.Estado.PUBLICADO:
                     TareaProgramada.objects.get_or_create(servicio=s, formato=formato, frecuencia=frecuencia,
                                                           defaults={'fecha_inicio': lunes, 'hora': hora})
+        # RF_09: una capacitación de ejemplo por empresa, con la prueba que traía la versión 1 del formato.
+        from operacion.models import Capacitacion
+        cap = next(f for f in semilla['formatos'] if f['codigo'] == 'SC-PRP-CAP-01')['versiones'][0]
+        prueba = next(c for c in cap['campos'] if c['tipo'] == 'prueba')
+        for empresa in empresas:
+            Capacitacion.objects.get_or_create(empresa=empresa, tema='Bloqueo de energía, derecho a negarse y EPP', defaults={
+                'contenido': 'Bloqueo y etiquetado, derecho a negarse ante un riesgo grave e inminente y revisión del EPP.',
+                'preguntas': prueba['preguntas'], 'puntaje_minimo': prueba['puntaje_minimo']})
         # H-03: cada supervisor y prevencionista de la demo queda asignado a la primera faena de su empresa.
         from operacion.models import AsignacionServicio
         from usuarios.models import VinculoEmpresa

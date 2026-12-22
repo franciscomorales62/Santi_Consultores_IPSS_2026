@@ -15,6 +15,7 @@ import { RecuperarClave } from './pages/RecuperarClave'
 import { CambiarClave } from './pages/CambiarClave'
 import { ElegirEmpresa } from './pages/ElegirEmpresa'
 import { Registros } from './pages/Registros'
+import { Capacitaciones } from './pages/Capacitaciones'
 import { Tareas } from './pages/Tareas'
 import { Usuarios } from './pages/Usuarios'
 
@@ -24,6 +25,7 @@ import { Bitacora } from './pages/Bitacora'
 import { RestablecerClave } from './pages/RestablecerClave'
 import { Faenas } from './pages/Faenas'
 import { CierreDiario } from './pages/CierreDiario'
+import { CODIGO_NEGATIVA } from './utils/formatos'
 
 export function AppRoutes() {
   return (
@@ -39,6 +41,8 @@ export function AppRoutes() {
         <Route path="/formatos" element={<RutaProtegida seccion="formatos"><Formatos /></RutaProtegida>} />
         <Route path="/formatos/:id" element={<RutaProtegida seccion="formatos"><ConstructorFormato /></RutaProtegida>} />
         <Route path="/registros" element={<RutaProtegida seccion="registros"><Registros /></RutaProtegida>} />
+        <Route path="/registros/negativa" element={<RutaProtegida seccion="registros"><LlenarFormato codigo={CODIGO_NEGATIVA} /></RutaProtegida>} />
+        <Route path="/capacitaciones" element={<RutaProtegida seccion="capacitaciones"><Capacitaciones /></RutaProtegida>} />
         <Route path="/dashboard" element={<RutaProtegida seccion="dashboard"><Dashboard /></RutaProtegida>} />
         <Route path="/empresas" element={<RutaProtegida seccion="empresas"><Empresas /></RutaProtegida>} />
         <Route path="/usuarios" element={<RutaProtegida seccion="usuarios"><Usuarios /></RutaProtegida>} />

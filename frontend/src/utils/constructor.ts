@@ -77,11 +77,11 @@ export function validarConfiguracion(f: Pick<Formato, 'codigo' | 'nombre'>, camp
     if (c.tipo === 'sna' && !(c.items ?? []).some((o) => o.trim())) errores.push(`"${nombre}" necesita al menos un ítem`)
     if (c.tipo === 'tabla' && !(c.columnas ?? []).length) errores.push(`"${nombre}" necesita columnas`)
     if (c.tipo === 'numero' && c.min !== undefined && c.max !== undefined && c.min > c.max) errores.push(`"${nombre}": el mínimo es mayor que el máximo`)
-    if (c.tipo === 'prueba') {
+    if (c.tipo === 'prueba' && !c.de_capacitacion) {
       if (!(c.preguntas ?? []).length) errores.push(`"${nombre}" necesita al menos una pregunta`)
       ;(c.preguntas ?? []).forEach((q, i) => {
         if (q.opciones.filter((o) => o.trim()).length < 2) errores.push(`"${nombre}": la pregunta ${i + 1} necesita al menos dos alternativas`)
-        else if (!(q.correcta >= 0 && q.correcta < q.opciones.length)) errores.push(`"${nombre}": la pregunta ${i + 1} necesita la alternativa correcta`)
+        else if (!((q.correcta ?? -1) >= 0 && q.correcta! < q.opciones.length)) errores.push(`"${nombre}": la pregunta ${i + 1} necesita la alternativa correcta`)
       })
     }
   }

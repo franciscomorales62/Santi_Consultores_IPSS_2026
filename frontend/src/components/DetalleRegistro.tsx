@@ -1,5 +1,6 @@
-import type { Campo, RegistroDetalle, ValorCampo } from '../types'
+import type { Campo, RegistroDetalle, ResultadoPrueba, ValorCampo } from '../types'
 import { nombreGuardado } from '../utils/archivos'
+import { NOMBRE_DECISION } from '../utils/formatos'
 import { clave } from '../utils/validacion'
 
 const RESPUESTA: Record<string, string> = { SI: 'Sí', NO: 'No', NA: 'N.A.' }
@@ -46,6 +47,15 @@ function Valor({ campo, valor, nomina }: { campo: Campo; valor: ValorCampo | und
   return <>{String(valor)}</>
 }
 
+const Puntaje = ({ r }: { r?: ResultadoPrueba }) => (r ? <p>Puntaje: {r.puntaje} % · {r.aprobado ? 'Aprobada' : 'Reprobada'}</p> : null)
+
+/** Se busca por trabajador y no por fila: quien ve solo la suya recibe las filas ya filtradas. */
+function resultadoDe(registro: RegistroDetalle, tabla: Campo, col: Campo, fila: Record<string, ValorCampo>) {
+  const persona = tabla.columnas?.find((x) => x.tipo === 'trabajador')
+  return Object.entries(registro.resultado ?? {}).find(([k, r]) => k.startsWith(`${tabla.id}.`) && k.endsWith(`.${col.id}`)
+    && String(r.trabajador_id) === String(persona && fila[persona.id]))?.[1]
+}
+
 /** H-10: el validador revisa respuestas, firmas y fotos antes de aprobar o rechazar. */
 export function DetalleRegistro({ registro }: { registro: RegistroDetalle }) {
   return (
@@ -53,6 +63,7 @@ export function DetalleRegistro({ registro }: { registro: RegistroDetalle }) {
       <p>
         <b>Faena:</b> {registro.servicio ?? '—'} · <b>Registró:</b> {registro.usuario} ·{' '}
         <b>Integridad:</b> {INTEGRIDAD(registro.integro)}
+        {registro.tema && <><b>Capacitación:</b> {registro.tema} · </>}
         {registro.validado_por && <> · <b>Validó:</b> {registro.validado_por}</>}
       </p>
       <dl>
@@ -65,7 +76,7 @@ export function DetalleRegistro({ registro }: { registro: RegistroDetalle }) {
                   <thead><tr>{(c.columnas ?? []).map((col) => <th key={col.id}>{col.etiqueta}</th>)}</tr></thead>
                   <tbody>
                     {(registro.valores[c.id] as unknown as Record<string, ValorCampo>[]).map((fila, i) => (
-                      <tr key={i}>{(c.columnas ?? []).map((col) => <td key={col.id}><Valor campo={col} valor={fila[col.id]} nomina={registro.nomina} /></td>)}</tr>
+                      <tr key={i}>{(c.columnas ?? []).map((col) => <td key={col.id}><Valor campo={col} valor={fila[col.id]} nomina={registro.nomina} />{col.tipo === 'prueba' && <Puntaje r={resultadoDe(registro, c, col, fila)} />}</td>)}</tr>
                     ))}
                   </tbody>
                 </table></div>
@@ -74,12 +85,21 @@ export function DetalleRegistro({ registro }: { registro: RegistroDetalle }) {
               {Array.isArray(registro.valores[clave.fotos(c.id)]) && (
                 <Valor campo={{ ...c, tipo: 'foto', etiqueta: `Evidencia: ${c.etiqueta}` }} valor={registro.valores[clave.fotos(c.id)]} nomina={registro.nomina} />
               )}
-              {registro.resultado?.[c.id] && (
-                <p>Puntaje: {registro.resultado[c.id].puntaje} % · {registro.resultado[c.id].aprobado ? 'Aprobada' : 'Reprobada'}</p>
-              )}
+              <Puntaje r={registro.resultado?.[c.id]} />
             </dd>
           </div>
         ))}
+        {registro.resolucion && (
+          <div className="detalle-campo">
+            <dt>Resolución del prevencionista</dt>
+            <dd>
+              <p><b>{NOMBRE_DECISION[registro.resolucion.decision]}</b> · {registro.resolucion.usuario} · {new Date(registro.resolucion.fecha).toLocaleString('es-CL')}</p>
+              <p><b>Evaluación:</b> {registro.resolucion.evaluacion}</p>
+              {registro.resolucion.medidas && <p><b>Medidas:</b> {registro.resolucion.medidas}</p>}
+              <img className="firma-detalle" src={registro.resolucion.firma} alt="Firma: Resolución" />
+            </dd>
+          </div>
+        )}
       </dl>
       {registro.hash_sha256 && <p className="sub-claro">Huella: <code style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{registro.hash_sha256}</code></p>}
     </div>

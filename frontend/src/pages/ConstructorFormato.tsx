@@ -49,6 +49,12 @@ function EditorCampo({ campo, onCambio, esColumna = false }: { campo: Campo; onC
         </div>
       )}
       {campo.tipo === 'prueba' && (
+        <label className="check">
+          <input type="checkbox" checked={!!campo.de_capacitacion} onChange={(e) => set({ de_capacitacion: e.target.checked })} />
+          Usar la prueba de la capacitación que se elija al llenar
+        </label>
+      )}
+      {campo.tipo === 'prueba' && !campo.de_capacitacion && (
         <>
           <div className="campo">
             <label htmlFor={`${pre}-preg`}>Preguntas (una por línea: Pregunta | *Correcta | Otra | Otra)</label>

@@ -264,6 +264,11 @@ class AlertasView(APIView):
         alertas = []
         from .api_cierre import avisos_prevencion
         alertas.extend(avisos_prevencion(registros_visibles(request.user)))
+        from .api_capacitacion import reinducciones_pendientes
+        alertas.extend({'tipo': 'REINDUCCION', 'empresa_id': r['empresa_id'], 'documento_id': None, 'registro_id': r['registro_id'],
+                        'titulo': f"Reinducción pendiente: {r['tema']}", 'fecha': r['fecha'],
+                        'detalle': f"{r['trabajador']} reprobó la prueba con {r['puntaje']} %"}
+                       for r in reinducciones_pendientes(request.user))
         documentos = documentos_visibles(request.user)
         calculo = Calculo(empresas, request.user, hoy)
         limite = hoy + timedelta(days=30)
@@ -293,7 +298,7 @@ class AlertasView(APIView):
             alertas.append({'tipo': 'OBSERVACION', 'empresa_id': o.documento.carpeta.departamento.empresa_id,
                             'documento_id': o.documento_id, 'titulo': o.documento.nombre,
                             'fecha': o.actualizar_hasta.isoformat(), 'detalle': f'Plazo de observación vencido: {o.texto}'})
-        orden = {'NEGATIVA': 0, 'NO_APTO': 0, 'VENCIDO': 1, 'FALTA': 2, 'OBSERVACION': 3, 'POR_VENCER': 4}
+        orden = {'NEGATIVA': 0, 'NO_APTO': 0, 'VENCIDO': 1, 'REINDUCCION': 1, 'FALTA': 2, 'OBSERVACION': 3, 'POR_VENCER': 4}
         alertas.sort(key=lambda a: (orden[a['tipo']], a['fecha'] or ''))
         return Response(alertas)
 
@@ -306,7 +311,30 @@ def tarea_json(t):
     return {'id': t.id, 'servicio_id': t.servicio_id, 'servicio': t.servicio.nombre, 'formato_id': t.formato_id,
             'codigo': t.formato.codigo, 'formato': t.formato.nombre, 'frecuencia': t.frecuencia,
             'fecha_inicio': t.fecha_inicio.isoformat(), 'fecha_fin': t.fecha_fin.isoformat() if t.fecha_fin else None,
-            'hora': t.hora, 'responsable': t.responsable}
+            'hora': t.hora, 'responsable': t.responsable, 'cargos': t.cargos, 'procedimiento': t.procedimiento, 'documentos': t.documentos}
+
+
+def faltantes_de(calculo):
+    """RF_13 CA2: función que dice cuáles de los documentos pedidos por una tarea no están vigentes en su faena ni en la empresa."""
+    al_dia = {(d['carpeta__departamento__empresa_id'], d['tipo'].strip().lower(), d['servicio_id'])
+              for d in calculo.documentos.values() if calculo.estado(d)[0] in CUMPLE}
+    return lambda tipos, servicio: [t for t in tipos if not any(
+        (servicio.empresa_id, t.strip().lower(), s) in al_dia for s in (None, servicio.id))]
+
+
+def con_faltantes(tareas, usuario):
+    """Tareas en JSON, con los documentos que les faltan. El cálculo solo se hace si alguna los pide."""
+    pide = any(t.documentos for t in tareas)
+    faltantes = faltantes_de(Calculo(empresas_visibles(usuario), usuario)) if pide else lambda *_: []
+    return [{**tarea_json(t), 'documentos_faltantes': faltantes(t.documentos, t.servicio)} for t in tareas]
+
+
+def lista_corta(datos, campo, etiqueta):
+    """Lista de textos sin repetir, por ejemplo cargos o tipos de documento."""
+    valor = datos.get(campo) or []
+    if not isinstance(valor, list) or len(valor) > 30:
+        error(f'{etiqueta}: lista no válida')
+    return list(dict.fromkeys(str(v).strip()[:120] for v in valor if str(v).strip()))
 
 
 def ocurre(t, dia):
@@ -326,7 +354,7 @@ class TareasProgramadasView(APIView):
         if puede(request.user, TRABAJADOR):
             error('Tu rol no tiene acceso a esta información', 403)
         qs = TareaProgramada.objects.filter(servicio__in=servicios_visibles(request.user)).select_related('servicio', 'formato')
-        return Response([tarea_json(t) for t in qs])
+        return Response(con_faltantes(list(qs), request.user))
 
     def post(self, request):
         if not puede(request.user, SUPER_ADMIN, GERENTE, PREVENCIONISTA):
@@ -352,9 +380,12 @@ class TareasProgramadasView(APIView):
         if responsable not in ('SUPERVISOR', 'PREVENCIONISTA'):
             error('Responsable no válido')
         t = TareaProgramada.objects.create(servicio=servicio, formato=formato, frecuencia=d['frecuencia'],
-                                           fecha_inicio=inicio, fecha_fin=fin, hora=hora, responsable=responsable)
+                                           fecha_inicio=inicio, fecha_fin=fin, hora=hora, responsable=responsable,
+                                           cargos=lista_corta(d, 'cargos', 'Cargos'),
+                                           procedimiento=str(d.get('procedimiento') or '').strip()[:180],
+                                           documentos=lista_corta(d, 'documentos', 'Documentos'))
         auditar(request, 'PROGRAMAR', 'tarea', t.id, f'{formato.codigo} en {servicio.nombre}', servicio.empresa)
-        return Response(tarea_json(t), status=201)
+        return Response(con_faltantes([t], request.user)[0], status=201)
 
 
 class TareaProgramadaDetalleView(APIView):
@@ -387,6 +418,7 @@ class CalendarioView(APIView):
                       .select_related('servicio', 'formato'))
         hechos = set(cumplidos().filter(empresa__in=empresas_visibles(request.user), dia__gte=desde, dia__lte=hasta)
                      .values_list('formato_id', 'servicio_id', 'dia'))
+        datos = {t['id']: t for t in con_faltantes(tareas, request.user)}
         eventos = []
         ahora = timezone.localtime().strftime('%H:%M')
         dia = desde
@@ -397,6 +429,6 @@ class CalendarioView(APIView):
                     # Hoy, una tarea se atrasa al pasar su hora: lo mismo que ven "Tareas del día" y el calendario.
                     atrasada = dia < hoy or (dia == hoy and t.hora < ahora)
                     estado = 'CUMPLIDA' if cumplida else 'ATRASADA' if atrasada else 'PENDIENTE'
-                    eventos.append({**tarea_json(t), 'tarea_id': t.id, 'fecha': dia.isoformat(), 'estado': estado})
+                    eventos.append({**datos[t.id], 'tarea_id': t.id, 'fecha': dia.isoformat(), 'estado': estado})
             dia += timedelta(days=1)
         return Response(eventos)

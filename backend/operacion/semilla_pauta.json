@@ -1136,6 +1136,63 @@
        "obligatorio": true
       }
      ]
+    },
+    {
+     "version": 2,
+     "fecha": "2026-12-21T09:00:00Z",
+     "autor": "Santi Consultores",
+     "campos": [
+      {
+       "id": "tipo",
+       "etiqueta": "Tipo",
+       "tipo": "lista",
+       "obligatorio": true,
+       "opciones": [
+        "Capacitación",
+        "Reinducción"
+       ]
+      },
+      {
+       "id": "lugar",
+       "etiqueta": "Lugar",
+       "tipo": "texto",
+       "obligatorio": true
+      },
+      {
+       "id": "asistentes",
+       "etiqueta": "Asistentes",
+       "tipo": "tabla",
+       "obligatorio": true,
+       "min_filas": 1,
+       "columnas": [
+        {
+         "id": "trabajador",
+         "etiqueta": "Trabajador",
+         "tipo": "trabajador",
+         "obligatorio": true
+        },
+        {
+         "id": "prueba",
+         "etiqueta": "Prueba de comprensión",
+         "tipo": "prueba",
+         "obligatorio": true,
+         "de_capacitacion": true
+        },
+        {
+         "id": "firma",
+         "etiqueta": "Firma",
+         "tipo": "firma",
+         "obligatorio": true
+        }
+       ]
+      },
+      {
+       "id": "firma_relator",
+       "etiqueta": "Firma del relator",
+       "tipo": "firma",
+       "obligatorio": true
+      }
+     ]
     }
    ]
   },
@@ -1608,6 +1665,57 @@
        "etiqueta": "Firma del supervisor",
        "tipo": "firma",
        "obligatorio": true
+      }
+     ]
+    },
+    {
+     "version": 2,
+     "fecha": "2026-12-21T09:00:00Z",
+     "autor": "Santi Consultores",
+     "campos": [
+      {
+       "id": "trabajador",
+       "etiqueta": "Trabajador que se niega",
+       "tipo": "trabajador",
+       "obligatorio": true
+      },
+      {
+       "id": "tarea",
+       "etiqueta": "Tarea",
+       "tipo": "texto",
+       "obligatorio": true
+      },
+      {
+       "id": "riesgo",
+       "etiqueta": "Riesgo detectado",
+       "tipo": "texto_largo",
+       "obligatorio": true
+      },
+      {
+       "id": "fotos",
+       "etiqueta": "Fotos del riesgo",
+       "tipo": "foto",
+       "obligatorio": false,
+       "min_fotos": 1
+      },
+      {
+       "id": "archivos",
+       "etiqueta": "Archivos de respaldo",
+       "tipo": "adjunto",
+       "obligatorio": false
+      },
+      {
+       "id": "firma_trabajador",
+       "etiqueta": "Firma del trabajador",
+       "tipo": "firma",
+       "obligatorio": true
+      },
+      {
+       "id": "firma_supervisor",
+       "etiqueta": "Firma del supervisor",
+       "tipo": "firma",
+       "obligatorio": false,
+       "ayuda": "Solo si el supervisor está presente."
       }
      ]
     }

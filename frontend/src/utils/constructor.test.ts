@@ -66,6 +66,6 @@ describe('constructor de formatos', () => {
       expect(f.estado).toBe('PUBLICADO')
       expect(validarConfiguracion(f, versionActual(f)!.campos)).toEqual([])
     }
-    expect(formatosIniciales()).toHaveLength(24)
+    expect(formatosIniciales()).toHaveLength(25)
   })
 })

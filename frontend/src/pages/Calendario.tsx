@@ -18,6 +18,7 @@ export function lunesDe(iso: string): string {
   const dia = (new Date(iso + 'T12:00:00Z').getUTCDay() + 6) % 7
   return sumarDias(iso, -dia)
 }
+const porComas = (texto: string) => texto.split(',').map((x) => x.trim()).filter(Boolean)
 const hoyLocal = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10)
 
 /** RF_13: calendario semanal de tareas por faena, con su estado (pendiente, cumplida o atrasada). */
@@ -31,6 +32,8 @@ export function Calendario() {
     [api, usuario, semana],
   )
   const { datos, error, cargando, recargar } = useCarga(cargar, semana)
+  const [cargos, setCargos] = useState('')
+  const [documentos, setDocumentos] = useState('')
   const [form, setForm] = useState<TareaProgramadaInput | null>(null)
   const [errorForm, setErrorForm] = useState<string | null>(null)
 
@@ -42,14 +45,16 @@ export function Calendario() {
 
   function nueva() {
     setErrorForm(null)
-    setForm({ servicio_id: servicios[0]?.id ?? 0, formato_id: publicados[0]?.id ?? 0, frecuencia: 'DIARIA', fecha_inicio: hoyLocal(), hora: '08:30', responsable: 'SUPERVISOR', fecha_fin: null })
+    setCargos('')
+    setDocumentos('')
+    setForm({ servicio_id: servicios[0]?.id ?? 0, formato_id: publicados[0]?.id ?? 0, frecuencia: 'DIARIA', fecha_inicio: hoyLocal(), hora: '08:30', responsable: 'SUPERVISOR', fecha_fin: null, procedimiento: '' })
   }
 
   async function guardar(e: FormEvent) {
     e.preventDefault()
     if (!form) return
     try {
-      await api.programarTarea(form)
+      await api.programarTarea({ ...form, cargos: porComas(cargos), documentos: porComas(documentos) })
       setForm(null)
       recargar()
     } catch (err) {
@@ -99,6 +104,9 @@ export function Calendario() {
               <option value="SUPERVISOR">Supervisor</option><option value="PREVENCIONISTA">Prevencionista</option>
             </select>
           </label>
+          <label>Cargos que intervienen (separados por coma)<input value={cargos} onChange={(e) => setCargos(e.target.value)} /></label>
+          <label>Procedimiento de trabajo<input value={form.procedimiento ?? ''} onChange={(e) => cambiar('procedimiento', e.target.value)} /></label>
+          <label>Documentos requeridos (tipos, separados por coma)<input value={documentos} onChange={(e) => setDocumentos(e.target.value)} /></label>
           {errorForm && <p className="error" role="alert">{errorForm}</p>}
           <div className="acciones">
             <button className="btn" type="submit">Guardar tarea</button>
@@ -128,6 +136,9 @@ export function Calendario() {
                     <span className={`badge badge-${CLASE[e.estado]}`}>{TEXTO_ESTADO[e.estado]}</span>
                     <b>{e.hora}</b> {e.codigo}
                     <small>{e.formato} · {e.servicio}</small>
+                    {e.cargos.length > 0 && <small>Cargos: {e.cargos.join(', ')}</small>}
+                    {e.procedimiento && <small>Procedimiento: {e.procedimiento}</small>}
+                    {e.documentos_faltantes.length > 0 && <small><b>Faltan documentos: {e.documentos_faltantes.join(', ')}</b></small>}
                   </li>
                 ))}
               </ul>
@@ -141,12 +152,13 @@ export function Calendario() {
           <h2>Tareas programadas ({tareas.length})</h2>
           <div className="tabla-scroll">
             <table>
-              <thead><tr><th>Formato</th><th>Servicio</th><th>Frecuencia</th><th>Desde</th><th>Hasta</th><th>Hora</th><th>Acciones</th></tr></thead>
+              <thead><tr><th>Formato</th><th>Servicio</th><th>Frecuencia</th><th>Desde</th><th>Hasta</th><th>Hora</th><th>Cargos</th><th>Procedimiento</th><th>Documentos</th><th>Acciones</th></tr></thead>
               <tbody>
                 {tareas.map((t) => (
                   <tr key={t.id}>
                     <td>{t.codigo} · {t.formato}</td><td>{t.servicio}</td><td>{t.frecuencia}</td>
                     <td>{t.fecha_inicio}</td><td>{t.fecha_fin ?? '—'}</td><td>{t.hora}</td>
+                    <td>{t.cargos.join(', ') || '—'}</td><td>{t.procedimiento || '—'}</td><td>{t.documentos.join(', ') || '—'}</td>
                     <td><button className="btn btn-sec btn-chico" onClick={() => quitar(t.id)}>Quitar</button></td>
                   </tr>
                 ))}

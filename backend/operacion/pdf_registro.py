@@ -21,7 +21,7 @@ from reportlab.lib.units import cm
 from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from .models import Registro, TrabajadorNomina, VersionFormato
-from .reglas import leer_data_url
+from .reglas import con_capacitacion, corregir_prueba, leer_data_url
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +80,8 @@ def _trabajador(valor, cache):
     return cache[valor]
 
 
+NOMBRE_DECISION = {'DETENIDA': 'Tarea detenida', 'MODIFICADA': 'Tarea modificada', 'REANUDADA': 'Tarea reanudada con medidas adicionales'}
+
 RESPUESTA = {'SI': 'Sí', 'NO': 'No', 'NA': 'No aplica'}
 
 
@@ -100,6 +102,30 @@ def _filas(pares):
               colWidths=[13 * cm, 3.5 * cm])
     t.setStyle(TableStyle([('GRID', (0, 0), (-1, -1), 0.4, colors.HexColor('#c9d3da')), ('VALIGN', (0, 0), (-1, -1), 'TOP')]))
     return t
+
+
+def _ficha(filas):
+    t = Table([[Paragraph(f'<b>{a}</b>', N), Paragraph(_txt(b), N)] for a, b in filas], colWidths=[4.2 * cm, 12.3 * cm])
+    t.setStyle(TableStyle([('BACKGROUND', (0, 0), (0, -1), GRIS), ('GRID', (0, 0), (-1, -1), 0.4, colors.HexColor('#c9d3da')),
+                           ('VALIGN', (0, 0), (-1, -1), 'TOP')]))
+    return t
+
+
+def _resultado(columna, valor):
+    r = corregir_prueba(columna, valor)
+    return f'{r["puntaje"]} % ({r["correctas"]} de {r["total"]}) · {"Aprobada" if r["aprobado"] else "Reprobada"}'
+
+
+def _respuestas_por_asistente(tabla, filas, cache):
+    """RF_09: las respuestas no caben en la tabla de asistentes; van después, una ficha por persona."""
+    columnas = tabla.get('columnas') or []
+    persona = next((c for c in columnas if c.get('tipo') == 'trabajador'), None)
+    bloques = []
+    for col in (c for c in columnas if c.get('tipo') == 'prueba'):
+        for i, fila in enumerate(filas or [], 1):
+            quien = _trabajador((fila or {}).get(persona['id']), cache) if persona else f'Fila {i}'
+            bloques += [Paragraph(f'{_txt(col.get("etiqueta"))}: {_txt(quien)}', H), _celda(col, (fila or {}).get(col['id']), cache)]
+    return bloques
 
 
 def _celda(campo, valor, cache):
@@ -145,12 +171,22 @@ def huella(registro):
             'servicio': registro.servicio_id, 'usuario': registro.usuario_id, 'creado': _iso(registro.creado),
             'fecha_jornada': str(registro.fecha_jornada or ''), 'corrige': registro.corrige_id,
             'id_cliente': registro.id_cliente, 'resultado': registro.resultado})
+        if registro.capacitacion_id:
+            c = registro.capacitacion
+            contenido['capacitacion'] = {'id': c.pk, 'tema': c.tema, 'contenido': c.contenido, 'preguntas': c.preguntas,
+                                         'puntaje_minimo': c.puntaje_minimo}
     return _sha256(contenido)
 
 
 def huella_validacion(registro):
-    return _sha256({'registro': registro.hash_sha256, 'id': registro.pk, 'estado': registro.estado, 'motivo': registro.motivo,
-                    'validado_por': registro.validado_por_id, 'fecha': _iso(registro.fecha_validacion)})
+    contenido = {'registro': registro.hash_sha256, 'id': registro.pk, 'estado': registro.estado, 'motivo': registro.motivo,
+                 'validado_por': registro.validado_por_id, 'fecha': _iso(registro.fecha_validacion)}
+    if hasattr(registro, 'resolucion'):
+        # RF_15: la decisión, su evaluación y la firma también quedan cubiertas.
+        r = registro.resolucion
+        contenido['resolucion'] = {'decision': r.decision, 'evaluacion': r.evaluacion, 'medidas': r.medidas, 'firma': r.firma,
+                                   'usuario': r.usuario_id, 'fecha': _iso(r.fecha)}
+    return _sha256(contenido)
 
 
 def verificar(registro):
@@ -189,10 +225,58 @@ def archivar_pdf(registro):
         logger.exception('RF_08: no se pudo archivar el PDF del registro %s', registro.pk)
 
 
+def _construir(bloques, pie_de_pagina, titulo):
+    buf = io.BytesIO()
+
+    def pie(canvas, doc):
+        canvas.saveState()
+        canvas.setFont('Helvetica', 7.5)
+        canvas.setFillColor(colors.HexColor('#777777'))
+        canvas.drawString(2 * cm, 1.2 * cm, f'SantiApp · Santi Consultores · {pie_de_pagina}')
+        canvas.drawRightString(LETTER[0] - 2 * cm, 1.2 * cm, f'Página {doc.page}')
+        canvas.restoreState()
+
+    doc = SimpleDocTemplate(buf, pagesize=LETTER, leftMargin=2 * cm, rightMargin=2 * cm, topMargin=1.8 * cm,
+                            bottomMargin=2 * cm, title=titulo, author='SantiApp')
+    doc.build(bloques, onFirstPage=pie, onLaterPages=pie)
+    return buf.getvalue()
+
+
+def _lista(encabezados, filas, anchos):
+    t = Table([[Paragraph(f'<b>{e}</b>', N) for e in encabezados]] + [[Paragraph(_txt(c), N) for c in f] for f in filas],
+              colWidths=[a * cm for a in anchos], repeatRows=1)
+    t.setStyle(TableStyle([('BACKGROUND', (0, 0), (-1, 0), GRIS), ('GRID', (0, 0), (-1, -1), 0.4, colors.HexColor('#c9d3da')),
+                           ('VALIGN', (0, 0), (-1, -1), 'TOP')]))
+    return t
+
+
+def generar_pdf_cierre(cierre, registros):
+    """RF_14 CA3: resumen de la jornada para el mandante, con los registros del día y los pendientes justificados."""
+    s = cierre.servicio
+    completo = cierre.estado == 'COMPLETO'
+    h = [Paragraph('Cierre diario de faena', TITULO),
+         Paragraph(f'{_txt(s.nombre)} · {cierre.fecha:%d-%m-%Y} · cierre N.º {cierre.id:06d}', SUB), Spacer(1, 8),
+         _ficha([['Empresa', f'{s.empresa.razon_social} (RUT {s.empresa.rut})'], ['Mandante', s.mandante], ['Lugar', s.lugar],
+                 ['Resultado', 'Completo' if completo else 'Con observaciones'], ['Observaciones', cierre.observaciones],
+                 ['Cerrado por', f'{cierre.usuario.get_full_name().strip() or cierre.usuario.username} el '
+                                 f'{timezone.localtime(cierre.creado):%d-%m-%Y %H:%M}']]),
+         Paragraph(f'Registros de la jornada ({len(registros)})', H)]
+    h.append(_lista(['Folio', 'Documento', 'Hora', 'Registrado por', 'Estado'],
+                    [[f'{r.id:06d}', f'{r.formato.codigo} · {r.formato.nombre}', timezone.localtime(r.creado).strftime('%H:%M'),
+                      r.automaticos.get('usuario'), NOMBRE_ESTADO.get(r.estado, r.estado)] for r in registros],
+                    [1.8, 6.2, 1.5, 3.5, 3.5]) if registros else Paragraph('No hay registros en esta jornada.', N))
+    h.append(Paragraph(f'Pendientes al cerrar ({len(cierre.pendientes)})', H))
+    h.append(_lista(['Hora', 'Documento'], [[p['hora'], f'{p["codigo"]} · {p["formato"]}'] for p in cierre.pendientes], [2, 14.5])
+             if cierre.pendientes else Paragraph('Sin pendientes.', N))
+    h += [Spacer(1, 14), Paragraph('Documento generado por SantiApp el ' + timezone.localtime().strftime('%d-%m-%Y %H:%M')
+                                   + '. El estado de cada registro es el vigente en ese momento.', CHICO)]
+    return _construir(h, f'cierre {cierre.id:06d}', f'Cierre {s.nombre} {cierre.fecha}')
+
+
 def generar_pdf(registro):
     """Devuelve los bytes del PDF de respaldo del registro."""
     version = VersionFormato.objects.filter(formato=registro.formato, version=registro.version).first()
-    campos = version.campos if version else []
+    campos = con_capacitacion(version.campos, registro.capacitacion) if version else []
     formato, empresa, servicio = registro.formato, registro.empresa, registro.servicio
     cache = {'__empresa': registro.empresa_id}
     local = timezone.localtime(registro.creado)
@@ -212,6 +296,9 @@ def generar_pdf(registro):
         ['Registrado por', nombre(registro.usuario)],
         ['Estado', NOMBRE_ESTADO.get(registro.estado, registro.estado)],
     ]
+    if registro.capacitacion:
+        ficha.append(['Capacitación', registro.capacitacion.tema])
+        ficha.append(['Contenido', registro.capacitacion.contenido])
     if registro.validado_por_id:
         fv = timezone.localtime(registro.fecha_validacion).strftime('%d-%m-%Y %H:%M') if registro.fecha_validacion else '—'
         ficha.append(['Validado por', f'{nombre(registro.validado_por)} el {fv}'])
@@ -219,10 +306,7 @@ def generar_pdf(registro):
         ficha.append(['Corrige al registro', f'Folio N.º {registro.corrige_id:06d}, del {registro.fecha_jornada:%d-%m-%Y}'])
     if registro.motivo:
         ficha.append(['Motivo del rechazo', registro.motivo])
-    t = Table([[Paragraph(f'<b>{a}</b>', N), Paragraph(_txt(b), N)] for a, b in ficha], colWidths=[4.2 * cm, 12.3 * cm])
-    t.setStyle(TableStyle([('BACKGROUND', (0, 0), (0, -1), GRIS), ('GRID', (0, 0), (-1, -1), 0.4, colors.HexColor('#c9d3da')),
-                           ('VALIGN', (0, 0), (-1, -1), 'TOP')]))
-    h.append(t)
+    h.append(_ficha(ficha))
 
     valores = registro.valores or {}
     for campo in campos:
@@ -236,7 +320,8 @@ def generar_pdf(registro):
             cols = campo.get('columnas') or []
             filas = [[Paragraph(f'<b>{_txt(c.get("etiqueta"))}</b>', N) for c in cols]]
             for fila in (valor or []):
-                filas.append([_celda(c, (fila or {}).get(c.get('id')), cache) for c in cols])
+                filas.append([Paragraph(_resultado(c, (fila or {}).get(c.get('id'))), N) if c.get('tipo') == 'prueba'
+                              else _celda(c, (fila or {}).get(c.get('id')), cache) for c in cols])
             if len(filas) == 1:
                 filas.append([Paragraph('—', N)] * len(cols))
             tt = Table(filas, colWidths=[16.5 * cm / max(len(cols), 1)] * len(cols), repeatRows=1)
@@ -251,6 +336,16 @@ def generar_pdf(registro):
         if fotos:
             bloque.append(_celda({'tipo': 'foto'}, fotos, cache))
         h.append(KeepTogether(bloque))
+        if tipo == 'tabla':
+            h.extend(_respuestas_por_asistente(campo, valor, cache))
+
+    if hasattr(registro, 'resolucion'):
+        r = registro.resolucion
+        h.append(KeepTogether([
+            Paragraph('Resolución del prevencionista', H),
+            _ficha([['Decisión', NOMBRE_DECISION[r.decision]], ['Evaluación', r.evaluacion], ['Medidas', r.medidas or '—'],
+                    ['Resuelta por', f'{nombre(r.usuario)} el {timezone.localtime(r.fecha):%d-%m-%Y %H:%M}']]),
+            Paragraph('Firma', N), _imagen(r.firma, 5 * cm, 1.8 * cm) or Paragraph('Sin firma', CHICO)]))
 
     h.append(Spacer(1, 14))
     h.append(Paragraph(
@@ -259,20 +354,7 @@ def generar_pdf(registro):
         f'{timezone.localtime().strftime("%d-%m-%Y %H:%M")}. La huella permite verificar que los datos no fueron '
         'modificados después del registro; las acciones sobre este registro constan en la bitácora de auditoría.', CHICO))
 
-    buf = io.BytesIO()
-
-    def pie(canvas, doc):
-        canvas.saveState()
-        canvas.setFont('Helvetica', 7.5)
-        canvas.setFillColor(colors.HexColor('#777777'))
-        canvas.drawString(2 * cm, 1.2 * cm, f'SantiApp · Santi Consultores · {formato.codigo} · folio {registro.id:06d}')
-        canvas.drawRightString(LETTER[0] - 2 * cm, 1.2 * cm, f'Página {doc.page}')
-        canvas.restoreState()
-
-    doc = SimpleDocTemplate(buf, pagesize=LETTER, leftMargin=2 * cm, rightMargin=2 * cm, topMargin=1.8 * cm,
-                            bottomMargin=2 * cm, title=f'{formato.codigo} folio {registro.id}', author='SantiApp')
-    doc.build(h, onFirstPage=pie, onLaterPages=pie)
-    return buf.getvalue()
+    return _construir(h, f'{formato.codigo} · folio {registro.id:06d}', f'{formato.codigo} folio {registro.id}')
 
 
 def nombre_archivo(registro):
@@ -280,4 +362,4 @@ def nombre_archivo(registro):
     return f'{registro.formato.codigo}_{fecha}_folio{registro.id:06d}.pdf'
 
 
-__all__ = ['generar_pdf', 'archivar_pdf', 'huella_validacion', 'nombre_archivo', 'huella', 'verificar', 'datetime']
+__all__ = ['generar_pdf', 'generar_pdf_cierre', 'archivar_pdf', 'huella_validacion', 'nombre_archivo', 'huella', 'verificar', 'datetime']

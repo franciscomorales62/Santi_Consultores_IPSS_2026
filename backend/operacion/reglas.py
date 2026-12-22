@@ -42,6 +42,8 @@ def errores_configuracion(campos):
             errores.append(f'"{nombre}" necesita columnas')
         if tipo == 'prueba':
             preguntas = c.get('preguntas') or []
+            if c.get('de_capacitacion'):
+                continue  # las preguntas llegan de la capacitación elegida
             if not preguntas:
                 errores.append(f'"{nombre}" necesita al menos una pregunta')
             for i, q in enumerate(preguntas, 1):
@@ -293,5 +295,42 @@ def ids_trabajador(campos, valores):
 
 
 def resultados_prueba(campos, valores):
+    """Resultado por campo de prueba. En una tabla de asistentes, uno por fila, con el trabajador que la rindió."""
     valores = valores if isinstance(valores, dict) else {}
-    return {c['id']: corregir_prueba(c, valores.get(c['id'])) for c in campos if c.get('tipo') == 'prueba'}
+    resultado = {c['id']: corregir_prueba(c, valores.get(c['id'])) for c in campos if c.get('tipo') == 'prueba'}
+    for tabla in (c for c in campos if c.get('tipo') == 'tabla'):
+        columnas = tabla.get('columnas') or []
+        persona = next((c['id'] for c in columnas if c.get('tipo') == 'trabajador'), None)
+        for col in (c for c in columnas if c.get('tipo') == 'prueba'):
+            for i, fila in enumerate(valores.get(tabla['id']) or []):
+                quien = str(fila.get(persona) or '')
+                resultado[f'{tabla["id"]}.{i}.{col["id"]}'] = {
+                    **corregir_prueba(col, fila.get(col['id'])), 'trabajador_id': int(quien) if quien.isdigit() else None}
+    return resultado
+
+
+def _en_pruebas(campos, cambio):
+    """Copia de los campos con `cambio` aplicado a cada prueba, también dentro de las tablas."""
+    return [cambio(c) if c.get('tipo') == 'prueba' else {**c, 'columnas': _en_pruebas(c['columnas'], cambio)}
+            if c.get('columnas') else c for c in campos]
+
+
+def con_capacitacion(campos, capacitacion):
+    """RF_09: pone las preguntas de la capacitación en las pruebas que las toman de ella."""
+    if capacitacion is None:
+        return campos
+    return _en_pruebas(campos, lambda c: {**c, 'preguntas': capacitacion.preguntas, 'puntaje_minimo': capacitacion.puntaje_minimo}
+                       if c.get('de_capacitacion') else c)
+
+
+def pide_capacitacion(campos):
+    return any(c.get('tipo') == 'prueba' and c.get('de_capacitacion') or pide_capacitacion(c.get('columnas') or []) for c in campos)
+
+
+def preguntas_sin_respuesta(preguntas):
+    return [{k: v for k, v in q.items() if k != 'correcta'} for q in preguntas or []]
+
+
+def sin_respuestas(campos):
+    """B-17: la alternativa correcta no se envía a quien rinde o toma la prueba."""
+    return _en_pruebas(campos, lambda c: {**c, 'preguntas': preguntas_sin_respuesta(c['preguntas'])} if c.get('preguntas') else c)

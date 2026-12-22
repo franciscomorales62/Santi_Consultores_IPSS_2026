@@ -4,6 +4,7 @@ import type {
   ObservacionInput, OpcionEmpresa, RegistroInput, Servicio, Sesion, Trabajador, Usuario,
   Alerta, EntradaBitacora, EventoCalendario, Requisito, RequisitoInput, TareaProgramada, TareaProgramadaInput,
   Asignacion, CambioEstado, EstadoCierre, CierreDiario, PanelCumplimiento, RequisitosTrabajador, FiltrosBitacora, PaginaRegistros, RegistroDetalle, RegistroResumen, ServicioInput, TrabajadorInput,
+  Capacitacion, CapacitacionInput, Reinduccion, ResolucionInput,
 } from '../types'
 
 /** Datos editables de un formato (la configuración de campos va aparte, como versión). */
@@ -88,6 +89,17 @@ export interface ApiService {
   paginaRegistros(usuario: Usuario, pagina: number): Promise<PaginaRegistros>
   validarRegistro(id: number, estado: Exclude<EstadoRegistro, 'ENVIADO'>, motivo?: string): Promise<Registro>
 
+  /** RF_15 CA3: el prevencionista evalúa una negativa, decide y firma. */
+  resolverNegativa(id: number, datos: ResolucionInput): Promise<Registro>
+
+  // RF_09: capacitaciones y reinducciones
+  /** Sin las respuestas correctas; las trae `obtenerCapacitacion`, solo para quien puede crearlas. */
+  listarCapacitaciones(): Promise<Capacitacion[]>
+  obtenerCapacitacion(id: number): Promise<Capacitacion>
+  crearCapacitacion(datos: CapacitacionInput): Promise<Capacitacion>
+  activarCapacitacion(id: number, activa: boolean): Promise<Capacitacion>
+  listarReinducciones(): Promise<Reinduccion[]>
+
   // RF_07: requisitos por mandante y alertas de vencimiento
   listarRequisitos(): Promise<Requisito[]>
   crearRequisito(datos: RequisitoInput): Promise<Requisito>
@@ -115,6 +127,8 @@ export interface ApiService {
   crearServicio(datos: ServicioInput): Promise<Servicio>
   actualizarServicio(id: number, datos: Partial<ServicioInput>): Promise<Servicio>
   crearTrabajador(datos: TrabajadorInput): Promise<Trabajador>
+  /** También da de baja (`activo: false`) o reincorpora, sin borrar el historial. */
+  actualizarTrabajador(id: number, datos: Partial<TrabajadorInput>): Promise<Trabajador>
   listarAsignaciones(): Promise<Asignacion[]>
   asignarServicio(usuarioId: number, servicioId: number): Promise<Asignacion>
   quitarAsignacion(id: number): Promise<void>

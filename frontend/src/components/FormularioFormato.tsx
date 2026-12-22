@@ -84,7 +84,9 @@ function Control({ campo, valor, onCambio, nomina, idHtml, etiqueta }: {
               ))}
             </fieldset>
           ))}
-          <p className="ayuda">Puntaje mínimo para aprobar: {campo.puntaje_minimo ?? 70} %. El resultado lo calcula el servidor.</p>
+          {campo.de_capacitacion && !campo.preguntas?.length
+            ? <p className="ayuda">Aquí van las preguntas de la capacitación que se elija.</p>
+            : <p className="ayuda">Puntaje mínimo para aprobar: {campo.puntaje_minimo ?? 70} %. El resultado lo calcula el servidor.</p>}
         </div>
       )
     }

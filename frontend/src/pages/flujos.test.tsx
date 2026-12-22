@@ -133,7 +133,7 @@ describe('Etapa 2 · el administrador arma un formato sin programar (regla de or
     renderApp('/login', api)
     const user = await ingresar('admin@santi.cl')
     await user.click(await screen.findByRole('link', { name: 'Formatos' }))
-    expect(await screen.findByText(/6 de 24 publicados/)).toBeInTheDocument()
+    expect(await screen.findByText(/8 de 25 publicados/)).toBeInTheDocument()
 
     await user.click(screen.getByRole('tab', { name: 'Ola 2' }))
     expect(screen.queryByText('SC-PRP-CHA-01')).not.toBeInTheDocument()

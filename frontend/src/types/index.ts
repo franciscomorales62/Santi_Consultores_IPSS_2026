@@ -62,7 +62,7 @@ export interface Servicio {
 }
 
 export type ServicioInput = Omit<Servicio, 'id'>
-export type TrabajadorInput = Omit<Trabajador, 'id' | 'empresa_id'>
+export type TrabajadorInput = Omit<Trabajador, 'id' | 'empresa_id' | 'fecha_baja'>
 
 export interface Asignacion {
   id: number
@@ -80,6 +80,9 @@ export interface Trabajador {
   nombre: string
   rut: string
   cargo: string
+  /** RF_13: de baja no se elige en registros nuevos ni se le exigen documentos; su historial se conserva. */
+  activo?: boolean
+  fecha_baja?: string | null
 }
 
 /** Áreas de la codificación SC-[ÁREA]-[TIPO]-[N°]. */
@@ -126,8 +129,44 @@ export type TipoCampo =
 export interface PreguntaPrueba {
   texto: string
   opciones: string[]
-  /** Índice de la alternativa correcta. */
-  correcta: number
+  /** Índice de la alternativa correcta. El servidor solo la envía a quien edita la prueba. */
+  correcta?: number
+}
+
+/** RF_09: contenido y prueba que crea el prevencionista. */
+export interface Capacitacion {
+  id: number
+  empresa_id: number
+  tema: string
+  contenido: string
+  preguntas: PreguntaPrueba[]
+  puntaje_minimo: number
+  activa: boolean
+  autor: string
+  creado: string
+}
+export type CapacitacionInput = Pick<Capacitacion, 'empresa_id' | 'tema' | 'contenido' | 'preguntas' | 'puntaje_minimo'>
+
+/** RF_09 CA3: la última prueba de ese tema está reprobada. `capacitacion_id`: con cuál se puede repetir. */
+export interface Reinduccion {
+  empresa_id: number
+  trabajador_id: number
+  trabajador: string
+  servicio_id: number
+  tema: string
+  puntaje: number
+  registro_id: number
+  fecha: string
+  capacitacion_id: number | null
+}
+
+export interface ResultadoPrueba {
+  puntaje: number
+  correctas: number
+  total: number
+  aprobado: boolean
+  /** En una lista de asistentes, quién la rindió. */
+  trabajador_id?: number | null
 }
 
 export interface Campo {
@@ -152,6 +191,8 @@ export interface Campo {
   /** prueba (RF_09): preguntas de selección múltiple y puntaje mínimo para aprobar (0–100). */
   preguntas?: PreguntaPrueba[]
   puntaje_minimo?: number
+  /** prueba: las preguntas se toman de la capacitación elegida al llenar. */
+  de_capacitacion?: boolean
   /** tabla: columnas (sin tablas anidadas) y mínimo de filas. */
   columnas?: Campo[]
   min_filas?: number
@@ -211,6 +252,19 @@ export type ValorCampo =
 
 export type EstadoRegistro = 'ENVIADO' | 'APROBADO' | 'RECHAZADO'
 
+/** RF_15 CA3: resolución de una negativa a realizar una tarea. */
+export type DecisionNegativa = 'DETENIDA' | 'MODIFICADA' | 'REANUDADA'
+export interface ResolucionInput {
+  decision: DecisionNegativa
+  evaluacion: string
+  medidas: string
+  firma: string
+}
+export interface ResolucionNegativa extends ResolucionInput {
+  usuario: string
+  fecha: string
+}
+
 export interface Registro {
   id: number
   /** Nombre del formato (lo envía el servidor). */
@@ -229,7 +283,12 @@ export interface Registro {
   /** RNF_03: huella guardada al crear. */
   hash_sha256?: string | null
   /** RF_09: puntaje calculado en el servidor por campo de prueba. */
-  resultado?: Record<string, { puntaje: number; correctas: number; total: number; aprobado: boolean }>
+  resultado?: Record<string, ResultadoPrueba>
+  /** RF_09: capacitación cuya prueba se rindió. */
+  capacitacion_id?: number | null
+  tema?: string | null
+  /** RF_15: decisión del prevencionista, si el registro es una negativa ya resuelta. */
+  decision?: DecisionNegativa | null
   /** RF_16: identificador generado en el dispositivo (evita duplicados al sincronizar). */
   id_cliente?: string | null
   creado?: string | null
@@ -250,7 +309,7 @@ export interface PaginaRegistros {
   resultados: RegistroResumen[]
 }
 
-export type RegistroInput = Omit<Registro, 'id' | 'estado' | 'formato' | 'correccion' | 'fecha_jornada' | 'validado_por'>
+export type RegistroInput = Omit<Registro, 'id' | 'estado' | 'formato' | 'correccion' | 'fecha_jornada' | 'validado_por' | 'tema' | 'decision'>
 
 /** H-10: detalle de un registro para revisarlo antes de aprobar. */
 export interface RegistroDetalle extends Registro {
@@ -259,6 +318,7 @@ export interface RegistroDetalle extends Registro {
   servicio: string | null
   usuario: string
   nomina: Trabajador[]
+  resolucion?: ResolucionNegativa | null
   /** null: el registro es anterior a la huella. */
   integro: boolean | null
 }
@@ -322,6 +382,17 @@ export interface PanelCumplimiento {
   faenas: FilaCumplimiento[]
   pendientes: ItemExigido[]
   total_pendientes: number
+  /** RF_14 CA2: pendientes de cierres con observaciones que siguen sin completarse. */
+  justificados: PendienteJustificado[]
+}
+export interface PendienteJustificado {
+  cierre_id: number
+  servicio_id: number
+  faena: string
+  fecha: string
+  codigo: string
+  formato: string
+  observaciones: string
 }
 
 /** RF_14: cierre diario de faena. */
@@ -339,6 +410,8 @@ export interface CierreDiario {
 export interface EstadoCierre {
   servicio_id: number
   fecha: string
+  /** Tareas programadas ese día; sin ninguna no se cierra como completo. */
+  programadas: number
   pendientes: PendienteDia[]
   cierre: CierreDiario | null
   historial: CierreDiario[]
@@ -499,7 +572,7 @@ export interface RequisitosTrabajador extends Trabajador {
   documentos: ItemExigido[]
 }
 export interface Alerta {
-  tipo: 'VENCIDO' | 'FALTA' | 'OBSERVACION' | 'POR_VENCER' | 'NEGATIVA' | 'NO_APTO'
+  tipo: 'VENCIDO' | 'FALTA' | 'OBSERVACION' | 'POR_VENCER' | 'NEGATIVA' | 'NO_APTO' | 'REINDUCCION'
   registro_id?: number
   empresa_id: number
   documento_id: number | null
@@ -535,8 +608,14 @@ export interface TareaProgramada {
   fecha_fin: string | null
   hora: string
   responsable: 'SUPERVISOR' | 'PREVENCIONISTA'
+  /** RF_13 CA2: quiénes intervienen, con qué procedimiento y qué tipos de documento se exigen. */
+  cargos: string[]
+  procedimiento: string
+  documentos: string[]
+  /** De los exigidos, los que no están vigentes en la faena ni en la empresa. */
+  documentos_faltantes: string[]
 }
-export type TareaProgramadaInput = Pick<TareaProgramada, 'servicio_id' | 'formato_id' | 'frecuencia' | 'fecha_inicio' | 'hora' | 'responsable'> & { fecha_fin?: string | null }
+export type TareaProgramadaInput = Pick<TareaProgramada, 'servicio_id' | 'formato_id' | 'frecuencia' | 'fecha_inicio' | 'hora' | 'responsable'> & { fecha_fin?: string | null } & Partial<Pick<TareaProgramada, 'cargos' | 'procedimiento' | 'documentos'>>
 export interface EventoCalendario extends TareaProgramada {
   tarea_id: number
   fecha: string

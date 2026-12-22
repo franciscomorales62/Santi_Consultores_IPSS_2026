@@ -4,7 +4,7 @@ import type {
   Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, Formato, Registro, ResumenCarga, Rol, Servicio, Sesion,
   Trabajador, Usuario, UsuarioInput,
   Alerta, EntradaBitacora, EventoCalendario, Requisito, TareaProgramada,
-  Asignacion, CambioEstado, CierreDiario, EstadoCierre, PanelCumplimiento, RequisitosTrabajador, PaginaRegistros, RegistroDetalle, RegistroResumen,
+  Asignacion, CambioEstado, Capacitacion, CierreDiario, Reinduccion, EstadoCierre, PanelCumplimiento, RequisitosTrabajador, PaginaRegistros, RegistroDetalle, RegistroResumen,
 } from '../types'
 import { formatearRut } from '../utils/rut'
 
@@ -305,6 +305,12 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
     eliminarTareaProgramada: (id) => pedir<void>(`/tareas-programadas/${id}/`, { method: 'DELETE' }),
     calendario: (desde, hasta) => pedir<EventoCalendario[]>(`/calendario/?desde=${desde}&hasta=${hasta}`),
     validarRegistro: (id, estado, motivo) => post<Registro>(`/registros/${id}/validacion/`, { estado, motivo }),
+    resolverNegativa: (id, datos) => post<Registro>(`/registros/${id}/resolucion/`, datos),
+    listarCapacitaciones: () => pedir<Capacitacion[]>('/capacitaciones/'),
+    obtenerCapacitacion: (id) => pedir<Capacitacion>(`/capacitaciones/${id}/`),
+    crearCapacitacion: (datos) => post<Capacitacion>('/capacitaciones/', datos),
+    activarCapacitacion: (id, activa) => post<Capacitacion>(`/capacitaciones/${id}/`, { activa }, 'PATCH'),
+    listarReinducciones: () => pedir<Reinduccion[]>('/reinducciones/'),
 
     async salir(refresh) {
       // B-02: si hay una renovación en curso, el token que hay que cerrar es el que resulte de ella.
@@ -316,6 +322,7 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
     crearServicio: (datos) => post<Servicio>('/servicios/', datos),
     actualizarServicio: (id, datos) => post<Servicio>(`/servicios/${id}/`, datos, 'PATCH'),
     crearTrabajador: (datos) => post<Trabajador>('/trabajadores/', datos),
+    actualizarTrabajador: (id, datos) => post<Trabajador>(`/trabajadores/${id}/`, datos, 'PATCH'),
     listarAsignaciones: () => pedir<Asignacion[]>('/asignaciones/'),
     asignarServicio: (usuarioId, servicioId) => post<Asignacion>('/asignaciones/', { usuario_id: usuarioId, servicio_id: servicioId }),
     quitarAsignacion: (id) => pedir<void>(`/asignaciones/${id}/`, { method: 'DELETE' }),

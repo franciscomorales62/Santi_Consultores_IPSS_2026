@@ -1,12 +1,13 @@
 import { useCallback, useState, type CSSProperties } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useApi } from '../api/ApiContext'
 import { useUsuario } from '../auth/AuthContext'
 import { puedeValidar, puedeVer } from '../auth/permissions'
 import { useCarga } from '../hooks/useCarga'
 import type { EstadoRegistro, RegistroDetalle, RegistroResumen } from '../types'
 import { DetalleRegistro } from '../components/DetalleRegistro'
-import { NOMBRE_ESTADO_REGISTRO } from '../utils/formatos'
+import { ResolverNegativa } from '../components/ResolverNegativa'
+import { CODIGO_NEGATIVA, NOMBRE_DECISION, NOMBRE_ESTADO_REGISTRO } from '../utils/formatos'
 
 /** Bandeja de revisión (pauta, etapa 4): aprobar o rechazar registros con motivo. */
 export function Registros() {
@@ -20,6 +21,7 @@ export function Registros() {
   const [motivo, setMotivo] = useState('')
   const [errorAccion, setErrorAccion] = useState<string | null>(null)
   const validador = puedeValidar(usuario.rol)
+  const [resolviendo, setResolviendo] = useState<number | null>(null)
   const [detalle, setDetalle] = useState<RegistroDetalle | null>(null)
 
   async function verDetalle(id: number) {
@@ -51,7 +53,11 @@ export function Registros() {
 
   return (
     <section>
-      <h1>{validador ? 'Bandeja de revisión' : 'Mis registros'}</h1>
+      <div className="cabecera">
+        <h1>{validador ? 'Bandeja de revisión' : 'Mis registros'}</h1>
+        {puedeVer(usuario.rol, 'capacitaciones') && <Link className="btn btn-sec" to="/capacitaciones">Capacitaciones</Link>}
+        {usuario.rol === 'TRABAJADOR' && <Link className="btn" to="/registros/negativa">Registrar una negativa</Link>}
+      </div>
       {lista.length === 0 && <p className="sub-claro">{usuario.rol === 'TRABAJADOR' ? 'Todavía no hay registros en los que participes.' : 'Todavía no hay registros. Se crean al llenar un formato desde “Tareas del día”.'}</p>}
       {errorAccion && <p className="error" role="alert">{errorAccion}</p>}
       <ul className="registros">
@@ -68,6 +74,8 @@ export function Registros() {
                 <span className={`badge reg-${r.estado.toLowerCase()}`}>{NOMBRE_ESTADO_REGISTRO[r.estado]}</span>
               </div>
               {r.estado === 'RECHAZADO' && r.motivo && <p><b>Motivo del rechazo:</b> {r.motivo}</p>}
+              {r.tema && <p className="sub-claro">Capacitación: {r.tema}.</p>}
+              {r.decision && <p><b>Resolución:</b> {NOMBRE_DECISION[r.decision]}</p>}
               {r.corrige && <p className="sub-claro">Corrige el registro N.º {r.corrige}, del {r.fecha_jornada}.</p>}
               {r.correccion && <p className="sub-claro">Corregido en el registro N.º {r.correccion}.</p>}
               <div className="acciones">
@@ -79,7 +87,13 @@ export function Registros() {
                 </button>
               </div>
               {detalle?.id === r.id && <DetalleRegistro registro={detalle} />}
-              {validador && r.estado === 'ENVIADO' && (
+              {validador && r.estado === 'ENVIADO' && r.codigo === CODIGO_NEGATIVA && (resolviendo === r.id ? (
+                <ResolverNegativa registroId={r.id} onCancelar={() => setResolviendo(null)}
+                  onResuelta={() => { setResolviendo(null); setDetalle(null); recargar() }} />
+              ) : (
+                <div className="acciones"><button className="btn btn-chico" onClick={() => { setResolviendo(r.id); verDetalle(r.id) }}>Evaluar y resolver</button></div>
+              ))}
+              {validador && r.estado === 'ENVIADO' && r.codigo !== CODIGO_NEGATIVA && (
                 rechazando === r.id ? (
                   <div className="rechazo">
                     <label htmlFor={`motivo-${r.id}`}>Motivo del rechazo</label>

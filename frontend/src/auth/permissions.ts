@@ -1,7 +1,7 @@
 // Matriz de permisos por rol (RF_02), según la pauta SC-PAU-APP-01, sección 4.
 import type { Rol, Usuario } from '../types'
 
-export type Seccion = 'tareas' | 'dashboard' | 'formatos' | 'registros' | 'empresas' | 'usuarios' | 'documentos' | 'requisitos' | 'calendario' | 'bitacora' | 'faenas' | 'cierre'
+export type Seccion = 'tareas' | 'dashboard' | 'formatos' | 'registros' | 'empresas' | 'usuarios' | 'documentos' | 'requisitos' | 'calendario' | 'bitacora' | 'faenas' | 'cierre' | 'capacitaciones'
 
 export const NOMBRE_ROL: Record<Rol, string> = {
   SUPER_ADMIN: 'Super administrador',
@@ -13,10 +13,10 @@ export const NOMBRE_ROL: Record<Rol, string> = {
 }
 
 export const PERMISOS: Record<Rol, Seccion[]> = {
-  SUPER_ADMIN: ['dashboard', 'formatos', 'registros', 'empresas', 'usuarios', 'faenas', 'documentos', 'requisitos', 'calendario', 'cierre', 'bitacora'],
-  ADMIN_CLIENTE: ['dashboard', 'formatos', 'registros', 'usuarios', 'faenas', 'documentos', 'requisitos', 'calendario', 'cierre', 'bitacora'],
-  SUPERVISOR: ['tareas', 'dashboard', 'registros', 'documentos', 'calendario', 'cierre'],
-  PREVENCIONISTA: ['tareas', 'dashboard', 'registros', 'documentos', 'requisitos', 'calendario', 'cierre'],
+  SUPER_ADMIN: ['dashboard', 'formatos', 'registros', 'capacitaciones', 'empresas', 'usuarios', 'faenas', 'documentos', 'requisitos', 'calendario', 'cierre', 'bitacora'],
+  ADMIN_CLIENTE: ['dashboard', 'formatos', 'registros', 'capacitaciones', 'usuarios', 'faenas', 'documentos', 'requisitos', 'calendario', 'cierre', 'bitacora'],
+  SUPERVISOR: ['tareas', 'dashboard', 'registros', 'capacitaciones', 'documentos', 'calendario', 'cierre'],
+  PREVENCIONISTA: ['tareas', 'dashboard', 'registros', 'capacitaciones', 'faenas', 'documentos', 'requisitos', 'calendario', 'cierre'],
   TRABAJADOR: ['documentos', 'registros'],
   REVISOR: ['dashboard', 'documentos', 'requisitos', 'bitacora'],
 }
@@ -81,7 +81,17 @@ export function puedeProgramarTareas(rol: Rol): boolean {
   return rol === 'SUPER_ADMIN' || rol === 'ADMIN_CLIENTE' || rol === 'PREVENCIONISTA'
 }
 
-/** H-08: quién crea faenas, nómina y asigna personal a faenas. */
+/** RF_09: quién crea capacitaciones con su prueba. */
+export function puedeCrearCapacitaciones(rol: Rol): boolean {
+  return rol === 'SUPER_ADMIN' || rol === 'ADMIN_CLIENTE' || rol === 'PREVENCIONISTA'
+}
+
+/** RF_13 CA1: quién crea y edita faenas. */
 export function puedeGestionarFaenas(rol: Rol): boolean {
+  return rol === 'SUPER_ADMIN' || rol === 'ADMIN_CLIENTE' || rol === 'PREVENCIONISTA'
+}
+
+/** H-08: quién administra la nómina y asigna personal a faenas. */
+export function puedeGestionarNomina(rol: Rol): boolean {
   return rol === 'SUPER_ADMIN' || rol === 'ADMIN_CLIENTE'
 }

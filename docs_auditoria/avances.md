@@ -8,22 +8,23 @@
 | **Etapa 1** | commit `89e1d5e` |
 | **Etapa 2** | commit `f7ddc85` |
 | **Etapa 3** | commit `29c9adb` |
-| **Etapa 4** | commit `feat: etapa 4 de la hoja de ruta` |
-| **Pendiente** | Etapas 5 a 8 de la [hoja de ruta](HOJA_DE_RUTA.md) |
+| **Etapa 4** | commit `3f6c72b` |
+| **Etapa 5** | commit `feat: etapa 5 de la hoja de ruta` |
+| **Pendiente** | Etapas 6 a 8 de la [hoja de ruta](HOJA_DE_RUTA.md) |
 
 Bitácora resumida de lo trabajado en el código: qué cambió, qué mejoró y qué se eliminó. Se agrega una sección al terminar cada etapa. Los códigos `B-xx` corresponden a los hallazgos del [informe de brechas](INFORME_BRECHAS_2.md).
 
 ## Resumen
 
-| | Inicio | Etapa 1 | Etapa 2 | Etapa 3 | Etapa 4 |
-|---|:-:|:-:|:-:|:-:|:-:|
-| Pruebas del backend | 216 | 228 | 241 | 262 | 282 |
-| Pruebas del frontend | 191 | 204 | 209 | 219 | 226 |
-| Hallazgos resueltos | – | B-01, B-02, B-05, B-06, B-28, B-36, B-41 y parte de B-20 | B-03, B-04, B-12, B-13, B-19, B-37 y el resto de B-20 | B-08, B-09, B-10, B-11, B-26, B-29, B-31, B-32, B-33, B-35 y el resto de B-12 | B-07, B-14, B-15, B-16 y B-18 |
+| | Inicio | Etapa 1 | Etapa 2 | Etapa 3 | Etapa 4 | Etapa 5 |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|
+| Pruebas del backend | 216 | 228 | 241 | 262 | 282 | 305 |
+| Pruebas del frontend | 191 | 204 | 209 | 219 | 226 | 238 |
+| Hallazgos resueltos | – | B-01, B-02, B-05, B-06, B-28, B-36, B-41 y parte de B-20 | B-03, B-04, B-12, B-13, B-19, B-37 y el resto de B-20 | B-08, B-09, B-10, B-11, B-26, B-29, B-31, B-32, B-33, B-35 y el resto de B-12 | B-07, B-14, B-15, B-16 y B-18 | B-17, B-21, B-22 y B-23 |
 
 - No se eliminó ningún archivo del proyecto. Se reemplazaron o quitaron partes del código, detalladas en cada etapa.
 - El archivo de estilos `frontend/src/index.css` no cambió, y no se agregaron librerías.
-- Las migraciones solo agregan campos y enlaces; no borran datos.
+- Las migraciones solo agregan campos, enlaces y versiones de formatos; no borran datos.
 
 ---
 
@@ -208,10 +209,53 @@ El detalle de la API está en el [contrato](../docs/CONTRATO_API.md), versión 2
 
 ---
 
+## Etapa 5 · Faenas, capacitaciones, negativa y cierre diario
+
+### Cambios y mejoras
+
+| Hallazgo | Antes | Ahora | Código principal |
+|---|---|---|---|
+| **B-17** Capacitación (RF_09) | La prueba era fija en el formato, las respuestas correctas llegaban al navegador y reprobar no dejaba nada pendiente | El prevencionista crea cada capacitación con su prueba. Cada asistente rinde y firma la suya. Reprobar deja una reinducción pendiente, con alerta, hasta aprobar | `api_capacitacion.py`; `reglas.py`: `con_capacitacion`, `resultados_prueba`, `sin_respuestas`; `Capacitaciones.tsx`, `LlenarFormato.tsx` |
+| **B-21** Faenas (RF_13) | El prevencionista no podía crear faenas. No se editaban faenas ni trabajadores | El prevencionista crea y edita faenas. La nómina se edita y se da de baja sin perder el historial | `api_cierre.py`: `guardar_trabajador`; `Faenas.tsx` |
+| **B-21** Tareas (RF_13) | Solo formato, fecha y responsable | Agregan cargos, procedimiento y documentos exigidos, y avisan los que faltan | `api_ea3.py`: `faltantes_de`; `Calendario.tsx` |
+| **B-21** Aviso de término | Salía siempre a 3 días del término | Sale solo si queda algo pendiente | `api_cierre.py`: `alerta_termino` |
+| **B-22** Cierre diario (RF_14) | Sin PDF, los pendientes justificados no se veían y una faena sin tareas cerraba como "Completo" | PDF para el mandante, pendientes justificados en el panel y cierre completo solo con tareas programadas | `pdf_registro.py`: `generar_pdf_cierre`; `CierreDiario.tsx`, `Dashboard.tsx` |
+| **B-23** Negativa (RF_15) | El trabajador no podía registrarla y se aprobaba o rechazaba como cualquier registro | El trabajador registra la suya, con foto opcional. El prevencionista la evalúa, decide y firma. Avisa también por correo, si está configurado | `models.py`: `ResolucionNegativa`; `avisos.py`; `ResolverNegativa.tsx` |
+
+En las pantallas:
+
+- "Capacitaciones" se abre con un botón en Registros; no agrega una opción al menú.
+- El prevencionista ve ahora en su menú la opción existente "Faenas y nómina", sin las acciones de nómina.
+
+### Eliminado o reemplazado
+
+- Las preguntas fijas del formato `SC-PRP-CAP-01`. La versión 1 se conserva para los registros antiguos.
+- La firma del supervisor y la foto como obligatorias en `SC-PRP-NEG-01`.
+- Los botones Aprobar y Rechazar en las negativas. Los reemplaza la resolución.
+- El envío de las respuestas correctas en la lista de formatos, salvo al super administrador.
+
+### Archivos nuevos
+
+| Archivo | Para qué sirve |
+|---|---|
+| `backend/operacion/api_capacitacion.py` | Capacitaciones y reinducciones |
+| `backend/operacion/avisos.py` | Correo al prevencionista por una negativa |
+| `backend/operacion/migrations/0007_…` y `0008_…` | Tablas y campos nuevos; versión 2 de los formatos de capacitación y negativa |
+| `frontend/src/pages/Capacitaciones.tsx` | Crear capacitaciones y ver reinducciones |
+| `frontend/src/components/ResolverNegativa.tsx` | Evaluar, decidir y firmar una negativa |
+| `frontend/src/utils/capacitacion.ts` | Poner la prueba elegida en el formulario |
+| `backend/operacion/tests_etapa5.py`, `frontend/src/test/etapa5.test.tsx` | Pruebas de la etapa |
+
+**Límite conocido:** cuando varios asistentes rinden en el mismo dispositivo, las respuestas de quienes ya terminaron quedan a la vista en el formulario.
+
+El detalle de la API está en el [contrato](../docs/CONTRATO_API.md), versión 2.6.
+
+---
+
 ## Antes de publicar
 
 1. Enviar los registros pendientes de todos los dispositivos. Las asistencias "Presente" sin firma y los adjuntos antiguos guardados solo con su nombre serán rechazados.
-2. Respaldar la base de datos: hay cuatro migraciones nuevas (`usuarios/0015`, `usuarios/0016`, `operacion/0005` y `operacion/0006`).
+2. Respaldar la base de datos: hay seis migraciones nuevas (`usuarios/0015` y `0016`, y `operacion/0005` a `0008`).
 3. Asignar faenas a los supervisores. Sin ellas no pueden registrar.
 4. Revisar que cada trabajador con cuenta tenga una ficha en la nómina con el mismo RUT.
 5. Resolver los documentos "Por asignar".
@@ -224,6 +268,8 @@ El detalle de la API está en el [contrato](../docs/CONTRATO_API.md), versión 2
 12. Indicar el tipo de los documentos escaneados antiguos.
 13. Configurar el correo (`SANTIAPP_SMTP_*`) en `.env` y programar el aviso diario, por ejemplo a las 7:00 desde la carpeta del proyecto:
     `0 7 * * * cd /ruta/santiapp && docker compose -f compose.produccion.yml exec -T backend python manage.py avisar_vencimientos`
+14. Crear al menos una capacitación por empresa. Sin ella no se puede registrar `SC-PRP-CAP-01`.
+15. Si `SC-PRP-CAP-01` se había modificado a mano, la migración no lo toca: hay que marcar en su prueba "Usar la prueba de la capacitación que se elija al llenar".
 
 **Por confirmar con la clienta:**
 

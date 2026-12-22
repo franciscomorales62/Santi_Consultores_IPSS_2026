@@ -1,5 +1,5 @@
 // Utilidades de presentación y de agenda de los formatos.
-import type { Captura, EstadoFormato, EstadoRegistro, EventoCalendario, Formato, Frecuencia, FrecuenciaTarea, RegistroResumen, Usuario } from '../types'
+import type { Captura, DecisionNegativa, EstadoFormato, EstadoRegistro, EventoCalendario, Formato, Frecuencia, FrecuenciaTarea, RegistroResumen, Usuario } from '../types'
 
 export const NOMBRE_FRECUENCIA: Record<Frecuencia | FrecuenciaTarea, string> = {
   UNICA: 'Única vez',
@@ -53,6 +53,13 @@ export interface Tarea {
  * Tareas del día (RF_11 CA5, B-18): las que el calendario programa hoy para el rol, con el estado que ahí figura,
  * y el resto de los formatos publicados, disponibles "a demanda" o ya hechos por el usuario.
  */
+/** Formatos con un flujo propio (los mismos códigos que usa el servidor). */
+export const CODIGO_CAPACITACION = 'SC-PRP-CAP-01'
+export const CODIGO_NEGATIVA = 'SC-PRP-NEG-01'
+export const NOMBRE_DECISION: Record<DecisionNegativa, string> = {
+  DETENIDA: 'Tarea detenida', MODIFICADA: 'Tarea modificada', REANUDADA: 'Tarea reanudada con medidas adicionales',
+}
+
 export function tareasDelDia(formatos: Formato[], eventos: EventoCalendario[], registros: RegistroResumen[], usuario: Pick<Usuario, 'id' | 'rol'>, ahora = new Date()): Tarea[] {
   const hoy = hoyIso(ahora)
   const publicados = formatos.filter((f) => f.estado === 'PUBLICADO')

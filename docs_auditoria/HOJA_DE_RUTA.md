@@ -5,7 +5,7 @@
 | **Fecha** | 22-12-2026 |
 | **Punto de partida** | rama `main`, commit `ad5f58c` |
 | **Basada en** | [INFORME_BRECHAS_2.md](INFORME_BRECHAS_2.md): hallazgos B-01 a B-40 y tareas 1 a 38 |
-| **Estado** | Aprobada el 22-12-2026. Etapas 0 a 4 terminadas en la rama `cierre-final` |
+| **Estado** | Aprobada el 22-12-2026. Etapas 0 a 5 terminadas en la rama `cierre-final` |
 
 ## Resumen
 
@@ -212,16 +212,18 @@ Las rutas usan las abreviaturas del informe: `op/` = `backend/operacion/`, `us/`
 
 ### Etapa 5 · Faenas, capacitaciones, negativa y cierre diario
 
-- [ ] **Tarea 19 (B-21).** Permitir que el prevencionista cree faenas. Agregar cargos, procedimiento y documentos a cada tarea. Editar faenas y nómina, y dar de baja a trabajadores sin borrar su historial. La alerta de 3 días aparece solo si quedan pendientes. `op/models.py`, `op/api_cierre.py`, `fe/pages/Faenas.tsx`, `fe/pages/Calendario.tsx`
-- [ ] **Tarea 18 (B-17).** El prevencionista crea la capacitación con su prueba. Se registran lugar y asistentes. Reprobar genera una reinducción pendiente. El respaldo queda en la carpeta del trabajador. Las respuestas correctas no se envían a quien rinde la prueba. `op/models.py`, `op/reglas.py`, `op/api.py`, `fe/pages/`
-- [ ] **Tarea 17 (B-23).** El trabajador puede registrar una negativa, con foto opcional. El prevencionista la evalúa y decide: tarea detenida, modificada o reanudada. Se firma en el canvas. `op/api_cierre.py`, `op/semilla_pauta.json`, `fe/pages/Registros.tsx`
-- [ ] **Tarea 16 (B-22).** PDF del cierre diario para el mandante y pendientes justificados visibles en el panel. Una faena sin tareas programadas no se cierra como "Completo". `op/api_cierre.py`, `op/pdf_registro.py`, `fe/pages/CierreDiario.tsx`
+- [x] **Tarea 19 (B-21).** Permitir que el prevencionista cree faenas. Agregar cargos, procedimiento y documentos a cada tarea. Editar faenas y nómina, y dar de baja a trabajadores sin borrar su historial. La alerta de 3 días aparece solo si quedan pendientes. `op/models.py`, `op/api_cierre.py`, `fe/pages/Faenas.tsx`, `fe/pages/Calendario.tsx`
+- [x] **Tarea 18 (B-17).** El prevencionista crea la capacitación con su prueba. Se registran lugar y asistentes. Reprobar genera una reinducción pendiente. El respaldo queda en la carpeta del trabajador. Las respuestas correctas no se envían a quien rinde la prueba. `op/models.py`, `op/reglas.py`, `op/api.py`, `fe/pages/`
+- [x] **Tarea 17 (B-23).** El trabajador puede registrar una negativa, con foto opcional. El prevencionista la evalúa y decide: tarea detenida, modificada o reanudada. Se firma en el canvas. `op/api_cierre.py`, `op/semilla_pauta.json`, `fe/pages/Registros.tsx`
+- [x] **Tarea 16 (B-22).** PDF del cierre diario para el mandante y pendientes justificados visibles en el panel. Una faena sin tareas programadas no se cierra como "Completo". `op/api_cierre.py`, `op/pdf_registro.py`, `fe/pages/CierreDiario.tsx`
 
 **Termina cuando:**
 
 - cada criterio de RF_09, RF_13, RF_14 y RF_15 tiene una prueba que lo demuestra;
 - una reprobación aparece como reinducción pendiente hasta que se aprueba;
 - una negativa recorre el flujo completo: registro, aviso, resolución y firma.
+
+**Resultado (22-12-2026):** terminada. Backend 305/305 y frontend 238/238. Los tres flujos se recorrieron en navegador a 360 px contra Django y PostgreSQL. Detalle en [avances.md](avances.md).
 
 ### Etapa 6 · Trabajo sin conexión
 

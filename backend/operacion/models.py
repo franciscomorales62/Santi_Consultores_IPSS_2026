@@ -44,6 +44,8 @@ class TrabajadorNomina(models.Model):
     nombre = models.CharField(max_length=180)
     rut = models.CharField(max_length=12)
     cargo = models.CharField(max_length=120, blank=True, default='')
+    # RF_13: de baja no se le exigen documentos ni se elige en registros nuevos; su historial se conserva.
+    fecha_baja = models.DateField(null=True, blank=True)
 
     class Meta:
         ordering = ('nombre', 'id')
@@ -90,6 +92,21 @@ class VersionFormato(models.Model):
         constraints = [models.UniqueConstraint(fields=('formato', 'version'), name='version_formato_unica')]
 
 
+class Capacitacion(models.Model):
+    """RF_09 CA1: contenido y prueba que crea el prevencionista. No se edita: los registros dependen de sus preguntas."""
+    empresa = models.ForeignKey(Empresa, on_delete=models.PROTECT, related_name='capacitaciones')
+    tema = models.CharField(max_length=180)
+    contenido = models.TextField()
+    preguntas = models.JSONField()
+    puntaje_minimo = models.PositiveSmallIntegerField(default=70)
+    autor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, related_name='+')
+    creado = models.DateTimeField(auto_now_add=True)
+    activa = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ('tema', 'id')
+
+
 class Registro(models.Model):
     class Estado(models.TextChoices):
         ENVIADO = 'ENVIADO'
@@ -124,9 +141,27 @@ class Registro(models.Model):
     id_cliente = models.CharField(max_length=40, null=True, blank=True, unique=True)
     # RF_09: resultado calculado en el servidor para los campos de prueba (puntaje, aprobado).
     resultado = models.JSONField(default=dict, blank=True)
+    # RF_09: capacitación cuya prueba se rindió en este registro.
+    capacitacion = models.ForeignKey(Capacitacion, on_delete=models.PROTECT, null=True, blank=True, related_name='registros')
 
     class Meta:
         ordering = ('-creado', '-id')
+
+
+class ResolucionNegativa(models.Model):
+    """RF_15 CA3: evaluación del prevencionista y decisión sobre la tarea que un trabajador se negó a realizar."""
+    class Decision(models.TextChoices):
+        DETENIDA = 'DETENIDA'
+        MODIFICADA = 'MODIFICADA'
+        REANUDADA = 'REANUDADA'
+
+    registro = models.OneToOneField(Registro, on_delete=models.PROTECT, related_name='resolucion')
+    decision = models.CharField(max_length=10, choices=Decision.choices)
+    evaluacion = models.TextField()
+    medidas = models.TextField(blank=True, default='')
+    firma = models.TextField()
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    fecha = models.DateTimeField()
 
 
 class Observacion(models.Model):
@@ -211,6 +246,10 @@ class TareaProgramada(models.Model):
     fecha_fin = models.DateField(null=True, blank=True)
     hora = models.CharField(max_length=5, default='09:00')
     responsable = models.CharField(max_length=20, default='SUPERVISOR')
+    # RF_13 CA2: cargos que intervienen, procedimiento de trabajo y tipos de documento que exige la tarea.
+    cargos = models.JSONField(default=list, blank=True)
+    procedimiento = models.CharField(max_length=180, blank=True, default='')
+    documentos = models.JSONField(default=list, blank=True)
 
     class Meta:
         ordering = ('fecha_inicio', 'hora', 'id')

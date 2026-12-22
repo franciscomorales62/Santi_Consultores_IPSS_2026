@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useApi } from '../api/ApiContext'
 import { useUsuario } from '../auth/AuthContext'
 import { useCarga } from '../hooks/useCarga'
-import type { EstadoCierre } from '../types'
+import type { CierreDiario as Cierre, EstadoCierre } from '../types'
 
 /** RF_14: cierre diario de faena (completo solo sin pendientes; si no, con observaciones). */
 export function CierreDiario() {
@@ -32,6 +32,9 @@ export function CierreDiario() {
     }
   }
 
+  const descargar = (c: Cierre) => api.descargarArchivo(`/api/cierres/${c.id}/pdf/`, `cierre_${c.fecha.replaceAll('-', '')}_${String(c.id).padStart(6, '0')}.pdf`)
+    .catch((e) => setErrorAccion((e as Error).message))
+
   if (cargando) return <p className="cargando">Cargando…</p>
   if (error) return <p className="error">{error}</p>
   if (!servicios?.length) return <section><h1>Cierre diario</h1><p>No tienes faenas asignadas.</p></section>
@@ -49,9 +52,14 @@ export function CierreDiario() {
         <>
           <h2>Hoy ({estado.fecha})</h2>
           {estado.cierre ? (
+            <>
             <p className={`badge ${estado.cierre.estado === 'COMPLETO' ? 'reg-aprobado' : 'reg-enviado'}`} role="status">
               Día cerrado {estado.cierre.estado === 'COMPLETO' ? 'completo' : 'con observaciones'} por {estado.cierre.usuario}
             </p>
+            <div className="acciones">
+              <button className="btn btn-sec btn-chico" onClick={() => descargar(estado.cierre!)}>⬇ Descargar PDF</button>
+            </div>
+            </>
           ) : (
             <>
               {estado.pendientes.length ? (
@@ -59,12 +67,13 @@ export function CierreDiario() {
                   <p>Registros obligatorios pendientes ({estado.pendientes.length}):</p>
                   <ul>{estado.pendientes.map((p) => <li key={p.tarea_id}>{p.hora} · {p.codigo} · {p.formato}</li>)}</ul>
                 </>
-              ) : <p>Todos los registros programados del día están hechos.</p>}
+              ) : !estado.programadas ? <p>No hay tareas programadas para hoy: el día solo se puede cerrar con observaciones.</p>
+                : <p>Todos los registros programados del día están hechos.</p>}
               <label className="campo">Observaciones del cierre
                 <textarea rows={2} value={obs} onChange={(e) => setObs(e.target.value)} />
               </label>
               <div className="acciones">
-                <button className="btn" disabled={estado.pendientes.length > 0} onClick={() => cerrar('COMPLETO')}>Cerrar día completo</button>
+                <button className="btn" disabled={estado.pendientes.length > 0 || !estado.programadas} onClick={() => cerrar('COMPLETO')}>Cerrar día completo</button>
                 <button className="btn btn-sec" onClick={() => cerrar('CON_OBSERVACIONES')}>Cerrar con observaciones</button>
               </div>
             </>
@@ -73,7 +82,8 @@ export function CierreDiario() {
             <>
               <h2>Cierres anteriores</h2>
               <ul>{estado.historial.map((c) => (
-                <li key={c.id}>{c.fecha} · {c.estado === 'COMPLETO' ? 'Completo' : `Con observaciones: ${c.observaciones}`} · {c.usuario}</li>
+                <li key={c.id}>{c.fecha} · {c.estado === 'COMPLETO' ? 'Completo' : `Con observaciones: ${c.observaciones}`} · {c.usuario}{' '}
+                  <button className="btn btn-sec btn-chico" aria-label={`Descargar PDF del cierre del ${c.fecha}`} onClick={() => descargar(c)}>⬇ PDF</button></li>
               ))}</ul>
             </>
           )}

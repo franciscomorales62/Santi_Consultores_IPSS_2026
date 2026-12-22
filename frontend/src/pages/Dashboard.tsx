@@ -156,6 +156,22 @@ export function Dashboard() {
         </>
       )}
 
+      {panel.justificados.length > 0 && (
+        <>
+          <h2>Pendientes justificados en el cierre diario ({panel.justificados.length})</h2>
+          <div className="tabla-scroll">
+            <table aria-label="Pendientes justificados">
+              <thead><tr><th>Fecha</th><th>Faena</th><th>Registro pendiente</th><th>Justificación</th></tr></thead>
+              <tbody>
+                {panel.justificados.map((p) => (
+                  <tr key={`${p.cierre_id}-${p.codigo}`}><td>{p.fecha}</td><td>{p.faena}</td><td>{p.codigo} · {p.formato}</td><td>{p.observaciones}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
       <h2 id="pendientes">Pendientes ({total})</h2>
       {filtro && (
         <p className="sub-claro">Solo {filtro.texto} · <button type="button" className="btn-texto" onClick={() => setFiltro(null)}>Ver todos</button></p>

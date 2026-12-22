@@ -18,13 +18,13 @@ export function Tareas() {
   const api = useApi()
   const usuario = useUsuario()
   const cargar = useCallback(
-    () => Promise.all([api.listarFormatos(), api.listarRegistros(usuario, ayer()), api.listarServicios(usuario), api.calendario(hoyIso(), hoyIso())]),
+    () => Promise.all([api.listarFormatos(), api.listarRegistros(usuario, ayer()), api.listarServicios(usuario), api.calendario(hoyIso(), hoyIso()), api.listarReinducciones()]),
     [api, usuario],
   )
   const { datos, error, cargando } = useCarga(cargar)
   if (cargando) return <p className="cargando">Cargando…</p>
   if (error) return <p className="error">{error}</p>
-  const [formatos, registros, servicios, eventos] = datos!
+  const [formatos, registros, servicios, eventos, reinducciones] = datos!
   // El prevencionista ve los formatos de Prevención; el supervisor, todos los publicados.
   const visibles = usuario.rol === 'PREVENCIONISTA' ? formatos.filter((f) => f.departamento === 'PRP') : formatos
   const tareas = tareasDelDia(visibles, eventos, registros, usuario)
@@ -49,6 +49,13 @@ export function Tareas() {
 
       {usuario.rol === 'SUPERVISOR' && servicios.length === 0 && (
         <p className="aviso aviso-error" role="alert">No tienes faenas asignadas. Pide al administrador que te asigne una para poder registrar.</p>
+      )}
+
+      {reinducciones.length > 0 && (
+        <p className="aviso aviso-error" role="status">
+          {reinducciones.length === 1 ? 'Hay 1 reinducción pendiente' : `Hay ${reinducciones.length} reinducciones pendientes`} por una prueba reprobada.{' '}
+          <Link to="/capacitaciones">Ver capacitaciones</Link>
+        </p>
       )}
 
       <ul className="tareas">

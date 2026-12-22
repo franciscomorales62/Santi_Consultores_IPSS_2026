@@ -70,7 +70,7 @@ describe('RF_02 · Control de acceso por roles', () => {
     ['admin@santi.cl', ['Cumplimiento', 'Formatos', 'Registros', 'Clientes', 'Usuarios', 'Documentos', 'Requisitos y alertas', 'Calendario', 'Cierre diario', 'Faenas y nómina', 'Bitácora']],
     ['admin@andinos.cl', ['Cumplimiento', 'Formatos', 'Registros', 'Usuarios', 'Documentos', 'Requisitos y alertas', 'Calendario', 'Cierre diario', 'Faenas y nómina', 'Bitácora']],
     ['supervisor@andinos.cl', ['Tareas del día', 'Cumplimiento', 'Registros', 'Documentos', 'Calendario', 'Cierre diario']],
-    ['prevencion@andinos.cl', ['Tareas del día', 'Cumplimiento', 'Registros', 'Documentos', 'Requisitos y alertas', 'Calendario', 'Cierre diario']],
+    ['prevencion@andinos.cl', ['Tareas del día', 'Cumplimiento', 'Registros', 'Documentos', 'Requisitos y alertas', 'Calendario', 'Cierre diario', 'Faenas y nómina']],
     ['trabajador@andinos.cl', ['Registros', 'Documentos']],
     ['revisor@andinos.cl', ['Cumplimiento', 'Documentos', 'Requisitos y alertas', 'Bitácora']],
   ]
@@ -375,7 +375,7 @@ describe('RF_11 · Dashboard de cumplimiento y pendientes', () => {
     renderApp()
     await ingresar('supervisor@andinos.cl')
     expect(await screen.findByLabelText(/Avance diario \d+ por ciento/)).toBeInTheDocument()
-    expect(screen.getAllByRole('listitem').length).toBe(6)
+    expect(screen.getAllByRole('listitem').length).toBe(8)
   })
 })
 

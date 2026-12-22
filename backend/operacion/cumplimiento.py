@@ -100,7 +100,10 @@ class Calculo:
                 self.documentos[doc]['trabajadores'].add(trabajador)
         nomina = nomina_visible(usuario).filter(empresa__in=self.empresas) if usuario else \
             TrabajadorNomina.objects.filter(empresa__in=self.empresas)
-        self.trabajadores = list(nomina)
+        self.fichas = list(nomina)
+        # RF_13: a quien está de baja no se le exige nada; sus documentos quedan como historial.
+        self.trabajadores = [t for t in self.fichas if t.fecha_baja is None]
+        self.bajas = set(TrabajadorNomina.objects.filter(empresa__in=self.empresas).exclude(fecha_baja=None).values_list('id', flat=True))
         self.visibles = set(documentos_visibles(usuario).order_by().values_list('id', flat=True)) \
             if usuario and limitado_a_faenas(usuario) else set(self.documentos)
         self.superados = set()
@@ -110,11 +113,15 @@ class Calculo:
 
     def _empresa(self, empresa):
         faenas = {f.id: f for f in self.faenas if f.empresa_id == empresa.pk}
-        nomina = {t.id: t for t in self.trabajadores if t.empresa_id == empresa.pk}
+        nomina = {t.id: t for t in self.fichas if t.empresa_id == empresa.pk}
         por_tipo = defaultdict(list)
         docs = [d for d in self.documentos.values() if d['carpeta__departamento__empresa_id'] == empresa.pk]
+        historicos = set()
         for d in docs:
+            if d['trabajadores'] and d['trabajadores'] <= self.bajas and d['origen'] != Documento.Origen.FORMATO:
+                historicos.add(d['id'])
             por_tipo[d['tipo'].strip().lower()].append(d)
+        self.superados |= historicos  # tampoco se avisan como vencidos
         cubiertos = set()
         for r in self.requisitos:
             if r.empresa_id not in (None, empresa.pk):
@@ -125,13 +132,13 @@ class Calculo:
                 destinos = [(None, candidatos, sus_faenas)]
             else:
                 destinos = [(t, [d for d in candidatos if t.id in d['trabajadores']], [t.servicio_id])
-                            for t in nomina.values() if t.servicio_id in sus_faenas]
+                            for t in nomina.values() if t.fecha_baja is None and t.servicio_id in sus_faenas]
             for trabajador, suyos, servicios in destinos:
                 self.items.append(self._requisito(empresa, r, trabajador, suyos, servicios))
                 if r.obligatorio:
                     cubiertos |= {d['id'] for d in suyos}
         for d in docs:
-            if not d['obligatorio'] or d['id'] in cubiertos or d['id'] not in self.visibles:
+            if not d['obligatorio'] or d['id'] in historicos or d['id'] in cubiertos or d['id'] not in self.visibles:
                 continue
             estado, vence = self.estado(d)
             servicios = [d['servicio_id']] if d['servicio_id'] else sorted(

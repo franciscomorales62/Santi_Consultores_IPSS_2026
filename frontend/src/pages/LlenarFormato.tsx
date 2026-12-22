@@ -5,7 +5,8 @@ import { useApi } from '../api/ApiContext'
 import { useUsuario } from '../auth/AuthContext'
 import { FormularioFormato } from '../components/FormularioFormato'
 import { useCarga } from '../hooks/useCarga'
-import type { DatosAutomaticos, Formato, Registro, RegistroDetalle, Servicio, Trabajador, ValorCampo } from '../types'
+import type { Campo, Capacitacion, DatosAutomaticos, Formato, Registro, RegistroDetalle, Servicio, Trabajador, ValorCampo } from '../types'
+import { conCapacitacion, pideCapacitacion } from '../utils/capacitacion'
 import { versionActual } from '../utils/constructor'
 import { horaActual, hoyIso } from '../utils/formatos'
 import { resultadoChecklist, validarRegistro, valoresIniciales, valoresParaCorregir, type Errores, type Valores } from '../utils/validacion'
@@ -34,16 +35,30 @@ function obtenerGps(): Promise<string | null> {
   })
 }
 
-function Llenado({ formato, nomina, servicio, original }: {
+/** Al repetir una prueba reprobada, el asistente y el tipo ya vienen puestos. En una negativa, el trabajador es quien ingresó. */
+function iniciales(campos: Campo[], nomina: Trabajador[], trabajadorId: number | null): Valores {
+  const v = valoresIniciales(campos, nomina)
+  if (!trabajadorId) return v
+  for (const c of campos) {
+    if (c.tipo === 'trabajador') v[c.id] = String(trabajadorId)
+    if (c.tipo === 'tabla' && pideCapacitacion([c])) v[c.id] = [Object.fromEntries((c.columnas ?? []).map((x) => [x.id, x.tipo === 'trabajador' ? String(trabajadorId) : null]))]
+    if (c.tipo === 'lista' && c.opciones?.includes('Reinducción')) v[c.id] = 'Reinducción'
+  }
+  return v
+}
+
+function Llenado({ formato, nomina, servicio, original, capacitacion, trabajadorId, volver }: {
   formato: Formato; nomina: Trabajador[]; servicio?: Servicio; original?: RegistroDetalle | null
+  capacitacion?: Capacitacion; trabajadorId: number | null; volver: string
 }) {
   const [sinConexion, setSinConexion] = useState(false)
   // RF_16: un identificador por registro; si se reintenta o se sincroniza después, el servidor no lo duplica.
   const [idCliente] = useState(nuevoIdCliente)
   const api = useApi()
   const usuario = useUsuario()
-  const version = versionActual(formato)!
-  const [valores, setValores] = useState<Valores>(() => (original ? valoresParaCorregir(version.campos, original.valores) : valoresIniciales(version.campos, nomina)))
+  const actual = versionActual(formato)!
+  const version = { ...actual, campos: conCapacitacion(actual.campos, capacitacion) }
+  const [valores, setValores] = useState<Valores>(() => (original ? valoresParaCorregir(version.campos, original.valores) : iniciales(version.campos, nomina, trabajadorId)))
   const [errores, setErrores] = useState<Errores>({})
   const [enviando, setEnviando] = useState(false)
   const [errorApi, setErrorApi] = useState<string | null>(null)
@@ -81,6 +96,7 @@ function Llenado({ formato, nomina, servicio, original }: {
         // H-03: la faena elegida (o la asignada); sin faena el servidor usa la única asignada.
         servicio_id: servicio?.id ?? 0, usuario_id: usuario.id, valores, automaticos, id_cliente: idCliente,
         ...(original ? { corrige: original.id } : {}),
+        ...(capacitacion ? { capacitacion_id: capacitacion.id } : {}),
       }
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         await encolar(datos, usuario)
@@ -113,7 +129,7 @@ function Llenado({ formato, nomina, servicio, original }: {
         <h2>Guardado sin conexión</h2>
         <p>{formato.codigo} quedó guardado en este dispositivo con la fecha y hora de hoy. Se enviará solo cuando vuelva la señal.</p>
         <p className="ayuda">Puedes ver los registros pendientes en el indicador «Sin enviar» del menú.</p>
-        <Link to="/tareas" className="btn">Volver a mis tareas</Link>
+        <Link to={volver} className="btn">{volver === '/registros' ? 'Volver a mis registros' : 'Volver a mis tareas'}</Link>
       </div>
     )
   }
@@ -129,7 +145,7 @@ function Llenado({ formato, nomina, servicio, original }: {
         {resultado && <p className={`resultado resultado-${resultado.toLowerCase()}`}>Resultado del check-list: {resultado.replace('_', ' ')}</p>}
         {Object.entries(guardado.resultado ?? {}).map(([id, r]) => (
           <p key={id} className={`resultado ${r.aprobado ? 'resultado-apto' : 'resultado-no_apto'}`}>
-            Prueba: {r.puntaje} % ({r.correctas} de {r.total}) · {r.aprobado ? 'Aprobada' : 'Reprobada: queda reinducción pendiente'}
+            {r.trabajador_id ? nomina.find((t) => t.id === r.trabajador_id)?.nombre ?? 'Trabajador' : 'Prueba'}: {r.puntaje} % ({r.correctas} de {r.total}) · {r.aprobado ? 'Aprobada' : 'Reprobada: queda reinducción pendiente'}
           </p>
         ))}
         <dl className="automaticos">
@@ -138,7 +154,7 @@ function Llenado({ formato, nomina, servicio, original }: {
           <dt>Dispositivo</dt><dd>{guardado.automaticos.dispositivo}</dd>
           <dt>GPS</dt><dd>{guardado.automaticos.gps ?? 'No disponible'}</dd>
         </dl>
-        <Link to="/tareas" className="btn">Volver a mis tareas</Link>
+        <Link to={volver} className="btn">{volver === '/registros' ? 'Volver a mis registros' : 'Volver a mis tareas'}</Link>
       </div>
     )
   }
@@ -157,6 +173,12 @@ function Llenado({ formato, nomina, servicio, original }: {
           <dt>Fecha</dt><dd>{hoyIso()} · automática</dd>
         </dl>
       </header>
+      {capacitacion && (
+        <div className="tarjeta">
+          <h2>{capacitacion.tema}</h2>
+          <p>{capacitacion.contenido}</p>
+        </div>
+      )}
       {original && (
         <p className="aviso aviso-error">
           Corrección del registro N.º {original.id}. Motivo del rechazo: {original.motivo}. Las firmas se piden otra vez.
@@ -165,7 +187,7 @@ function Llenado({ formato, nomina, servicio, original }: {
       <FormularioFormato campos={version.campos} valores={valores} errores={errores} nomina={nomina} onCambio={cambiar} />
       {errorApi && <p className="error sacudir" role="alert" key={errorApi}>{errorApi}</p>}
       <div className="barra-envio">
-        <Link to="/tareas" className="btn btn-sec">Cancelar</Link>
+        <Link to={volver} className="btn btn-sec">Cancelar</Link>
         <button className="btn" type="submit" disabled={enviando}>
           {enviando ? <><span className="spinner" aria-hidden /> Enviando…</> : 'Enviar registro'}
         </button>
@@ -175,29 +197,45 @@ function Llenado({ formato, nomina, servicio, original }: {
 }
 
 /** Pantalla de llenado de cualquier formato publicado (pauta, etapa 3). */
-export function LlenarFormato() {
+export function LlenarFormato({ codigo }: { codigo?: string }) {
   const { id } = useParams()
   const [parametros] = useSearchParams()
   const corrige = Number(parametros.get('corrige')) || null
   const api = useApi()
   const usuario = useUsuario()
+  // El trabajador solo registra su propia negativa: recibe su ficha, no la nómina.
+  const esTrabajador = usuario.rol === 'TRABAJADOR'
+  const volver = esTrabajador ? '/registros' : '/tareas'
   const cargar = useCallback(
-    () => Promise.all([api.listarFormatos(), api.listarTrabajadores(usuario), api.listarServicios(usuario),
-      corrige ? api.obtenerRegistro(corrige) : null]),
-    [api, usuario, corrige],
+    () => Promise.all([api.listarFormatos(), esTrabajador ? api.requisitosTrabajadores() : api.listarTrabajadores(usuario), api.listarServicios(usuario),
+      corrige ? api.obtenerRegistro(corrige) : null, esTrabajador ? Promise.resolve([]) : api.listarCapacitaciones()]),
+    [api, usuario, corrige, esTrabajador],
   )
   const { datos, error, cargando } = useCarga(cargar)
   // Al abrir una tarea del calendario, la faena ya viene elegida.
   const [elegida, setElegida] = useState<number | null>(Number(parametros.get('servicio')) || null)
+  const [capacitacionId, setCapacitacionId] = useState<number | null>(Number(parametros.get('capacitacion')) || null)
   if (cargando) return <p className="cargando">Cargando…</p>
   if (error) return <p className="error">{error}</p>
-  const [formatos, nominaTotal, servicios, original] = datos!
-  const formato = formatos.find((f) => f.id === Number(id))
+  const [formatos, fichas, servicios, original, capacitaciones] = datos!
+  // RF_13: quien está de baja no se elige; en una corrección se conserva, porque ya estaba en el registro.
+  const nominaTotal: Trabajador[] = original ? fichas : fichas.filter((t) => t.activo !== false)
+  const formato = formatos.find((f) => (codigo ? f.codigo === codigo : f.id === Number(id)))
   if (!formato || formato.estado !== 'PUBLICADO' || !versionActual(formato)) {
-    return <section><h1>Formato no disponible</h1><p>Este formato no está publicado.</p><Link to="/tareas">Volver</Link></section>
+    return <section><h1>Formato no disponible</h1><p>Este formato no está publicado.</p><Link to={volver}>Volver</Link></section>
   }
   if (usuario.rol === 'SUPERVISOR' && servicios.length === 0) {
     return <section><h1>{formato.nombre}</h1><p>No tienes faenas asignadas. Pide al administrador que te asigne una para poder registrar.</p><Link to="/tareas">Volver</Link></section>
+  }
+  if (esTrabajador && nominaTotal.length === 0) {
+    return <section><h1>{formato.nombre}</h1><p>No encontramos tu ficha en la nómina. Pide al administrador que la revise para poder registrar.</p><Link to={volver}>Volver</Link></section>
+  }
+  const pide = pideCapacitacion(versionActual(formato)!.campos)
+  const elegibles = capacitaciones.filter((c) => c.activa)
+  const capacitacion = !pide ? undefined
+    : original ? capacitaciones.find((c) => c.id === original.capacitacion_id) : elegibles.find((c) => c.id === capacitacionId)
+  if (pide && !elegibles.length && !capacitacion) {
+    return <section><h1>{formato.nombre}</h1><p>Todavía no hay capacitaciones. Las crea el prevencionista, con su contenido y su prueba.</p><Link to="/capacitaciones">Ir a capacitaciones</Link></section>
   }
   if (original && (original.estado !== 'RECHAZADO' || original.correccion || original.formato_id !== formato.id)) {
     return <section><h1>{formato.nombre}</h1><p>Este registro no se puede corregir: ya fue corregido o no está rechazado.</p><Link to="/registros">Volver</Link></section>
@@ -218,7 +256,20 @@ export function LlenarFormato() {
           </select>
         </div>
       )}
-      <Llenado key={servicioId ?? 0} formato={formato} nomina={nomina} servicio={servicio} original={original} />
+      {pide && !original && (
+        <div className="campo selector-faena">
+          <label htmlFor="capacitacion">Capacitación</label>
+          <select id="capacitacion" value={capacitacion?.id ?? ''} onChange={(e) => setCapacitacionId(Number(e.target.value) || null)}>
+            <option value="">Selecciona la capacitación…</option>
+            {elegibles.map((c) => <option key={c.id} value={c.id}>{c.tema}</option>)}
+          </select>
+        </div>
+      )}
+      {(!pide || capacitacion) && (
+        <Llenado key={`${servicioId ?? 0}-${capacitacion?.id ?? 0}`} formato={formato} nomina={nomina} servicio={servicio} original={original}
+          capacitacion={capacitacion} volver={volver}
+          trabajadorId={esTrabajador ? nominaTotal[0].id : Number(parametros.get('trabajador')) || null} />
+      )}
     </>
   )
 }

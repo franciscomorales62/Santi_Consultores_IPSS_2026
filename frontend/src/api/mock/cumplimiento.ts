@@ -50,12 +50,16 @@ export function calcular(x: DatosCalculo) {
     const docs = x.documentos.filter((d) => d.empresa_id === empresa)
     const faenas = x.servicios.filter((s) => s.empresa_id === empresa && !(s.fecha_termino && s.fecha_termino < x.hoy))
     const nomina = x.trabajadores.filter((t) => t.empresa_id === empresa)
+    // RF_13: lo de quien está de baja queda como historial; no se exige ni se avisa.
+    const historicos = new Set(docs.filter((d) => d.origen !== 'FORMATO' && d.trabajadores?.length
+      && d.trabajadores.every((y) => nomina.find((t) => t.id === y.id)?.activo === false)).map((d) => d.id))
+    for (const id of historicos) superados.add(id)
     const cubiertos = new Set<number>()
     for (const r of x.requisitos.filter((q) => q.activo && (q.empresa_id === null || q.empresa_id === empresa))) {
       const candidatos = docs.filter((d) => igual(d.tipo ?? '', r.tipo_documento))
       const suyas = faenas.filter((f) => !r.mandante || igual(f.mandante, r.mandante)).map((f) => f.id)
       const destinos = r.alcance === 'EMPRESA' ? [{ t: null as Trabajador | null, docs: candidatos, faenas: suyas }]
-        : nomina.filter((t) => suyas.includes(t.servicio_id)).map((t) => ({
+        : nomina.filter((t) => t.activo !== false && suyas.includes(t.servicio_id)).map((t) => ({
           t: t as Trabajador | null, docs: candidatos.filter((d) => d.trabajadores?.some((y) => y.id === t.id)), faenas: [t.servicio_id] }))
       for (const z of destinos) {
         const mejor = z.docs.map((d) => ({ d, e: estadoYVence(d, x, r.vigencia_dias, r.dias_aviso) }))
@@ -70,7 +74,7 @@ export function calcular(x: DatosCalculo) {
         })
       }
     }
-    for (const d of docs.filter((y) => y.obligatorio && !cubiertos.has(y.id))) {
+    for (const d of docs.filter((y) => y.obligatorio && !historicos.has(y.id) && !cubiertos.has(y.id))) {
       const [estado, vence] = estadoYVence(d, x, vigenciaDe(d, x))
       const de = nomina.filter((t) => d.trabajadores?.some((y) => y.id === t.id))
       items.push({
@@ -90,7 +94,8 @@ export function fila(items: ItemExigido[]): CumplimientoDocumental {
   return { requeridos: items.length, vigentes, por_vencer: n('POR_VENCER'), vencidos: n('VENCIDO'), faltantes: n('FALTA', 'POR_APROBAR', 'RECHAZADO'), porcentaje, semaforo: semaforo(porcentaje) }
 }
 
-export function panel(x: DatosCalculo, nombres: Map<number, string>, faenas: (documentos: (id: number) => CumplimientoDocumental) => FilaCumplimiento[]): PanelCumplimiento {
+export function panel(x: DatosCalculo, nombres: Map<number, string>, faenas: (documentos: (id: number) => CumplimientoDocumental) => FilaCumplimiento[],
+  justificados: PanelCumplimiento['justificados'] = []): PanelCumplimiento {
   const { exigidos } = calcular(x)
   const carpetas = new Map<string, ItemExigido[]>()
   for (const i of exigidos) {
@@ -105,7 +110,7 @@ export function panel(x: DatosCalculo, nombres: Map<number, string>, faenas: (do
       empresa_id: e, departamento: d, ...fila(exigidos.filter((i) => i.empresa_id === e && i.departamento === d)) }))),
     carpetas: [...carpetas].map(([k, v]) => { const [empresa_id, departamento, carpeta] = JSON.parse(k); return { empresa_id, departamento, carpeta, ...fila(v) } }),
     faenas: faenas((id) => fila(exigidos.filter((i) => i.servicio_ids.includes(id)))),
-    pendientes, total_pendientes: pendientes.length,
+    pendientes, total_pendientes: pendientes.length, justificados,
   }
 }
 

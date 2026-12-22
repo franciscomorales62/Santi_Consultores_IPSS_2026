@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.5** (22-12-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.6** (22-12-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -60,7 +60,7 @@ El frontend ya aplica estas reglas para dar una buena experiencia, pero **se pue
 |---|---|
 | `rol` | `SUPER_ADMIN`, `ADMIN_CLIENTE`, `SUPERVISOR`, `PREVENCIONISTA`, `TRABAJADOR`, `REVISOR`. En Django son grupos: Super administrador, Administrador del cliente, Supervisor, Prevencionista, Trabajador, Revisor (migración 0011). |
 | `departamento` | `PRP`, `RRHH`, `OPE`, `ADM` (en `usuarios.Departamento`: `PREVENCION`, `RRHH`, `OPERACIONES`, `ADMINISTRACION`; la app `operacion` traduce). |
-| `tipo` de campo | `texto`, `texto_largo`, `numero`, `fecha`, `hora`, `lista`, `sna`, `checklist`, `foto`, `firma`, `adjunto`, `trabajador`, `tabla`, `escaneo` |
+| `tipo` de campo | `texto`, `texto_largo`, `numero`, `fecha`, `hora`, `lista`, `sna`, `checklist`, `foto`, `firma`, `adjunto`, `trabajador`, `tabla`, `escaneo`, `prueba` |
 | `origen` de documento | `CARGA`, `ESCANEO`, `FORMATO` |
 | `captura` | `F` (formulario), `E` (escaneo), `Fo` (foto), `Fi` (firma) |
 | `frecuencia` | `DIARIA`, `SEMANAL`, `MENSUAL`, `POR_EVENTO`, `POR_TAREA`, `POR_INGRESO`, `POR_SERVICIO`, `SEGUN_PROGRAMA` |
@@ -77,7 +77,10 @@ El frontend ya aplica estas reglas para dar una buena experiencia, pero **se pue
 | Ver y crear clientes | ✔ | solo la propia (vía `/auth/yo/`) | | | | |
 | Ver usuarios | todos | su empresa | | | | |
 | Crear, versionar y publicar formatos | ✔ | ✔ | | | | |
-| Llenar formatos publicados | | | ✔ | ✔ | | |
+| Llenar formatos publicados | | | ✔ | ✔ | solo su negativa | |
+| Crear y editar faenas | ✔ | ✔ | | ✔ | | |
+| Administrar la nómina | ✔ | ✔ | | | | |
+| Crear capacitaciones | ✔ | ✔ | | ✔ | | |
 | Aprobar o rechazar registros | ✔ | ✔ | | ✔ | | |
 | Ver documentos | todos | su empresa | su empresa | su empresa | solo los suyos | su empresa |
 | Subir documentos escaneados | ✔ | ✔ | ✔ | ✔ | | |
@@ -143,11 +146,11 @@ Cuerpo: `{ "razon_social", "rut", "contacto", "telefono", "activa" }`. El RUT se
 - `PATCH /api/usuarios/{id}/` mismos campos + `is_active` (desactivar = `false`; no se borra).
 - Reglas: RUT de la persona válido; RUT y correo únicos dentro de la empresa; el `ADMIN_CLIENTE` solo asigna Supervisor, Prevencionista, Trabajador y Revisor (no escala privilegios); nadie se desactiva a sí mismo.
 
-**`GET /api/servicios/`** → `[{ "id", "empresa_id", "nombre", "mandante", "fecha_inicio", "fecha_termino" }]` (de su empresa).
+**`GET /api/servicios/`** → `[{ "id", "empresa_id", "nombre", "mandante", "fecha_inicio", "fecha_termino" }]` (de su empresa). Crean (`POST`) y editan (`PATCH /api/servicios/{id}/`) los administradores y el prevencionista, este último solo en las faenas a su alcance.
 
 **Alcance por faena (RF_02 CA4).** El supervisor recibe solo datos de sus faenas asignadas; sin asignación, ninguno. El prevencionista se limita a las suyas si tiene alguna asignada; si no, ve toda la empresa. Rige para faenas, nómina, documentos, registros, tareas programadas, calendario, cierres, cumplimiento y alertas. Cargar o enviar a una faena no asignada responde `403`; un elemento de otra faena, `404`. Los documentos generales de la empresa, sin faena ni trabajador, los ven todos.
 
-**`GET /api/trabajadores/?servicio={id}`** → `[{ "id", "empresa_id", "servicio_id", "nombre", "rut", "cargo" }]`.
+**`GET /api/trabajadores/?servicio={id}`** → `[{ "id", "empresa_id", "servicio_id", "nombre", "rut", "cargo", "activo", "fecha_baja" }]`. `PATCH /api/trabajadores/{id}/` edita la ficha; con `{ "activo": false }` da de baja y con `true` reincorpora. Solo administradores. De baja se conserva el historial, no se exigen sus documentos y un registro con fecha posterior a la baja responde `400`.
 
 ### 5.3 Carpetas y documentos
 
@@ -242,6 +245,7 @@ Objeto `Campo` (la configuración de cada versión se guarda tal cual, por ejemp
 | `items`, `criticos`, `no_exige_evidencia` | `sna` | Preguntas, preguntas críticas y regla de evidencia si alguna es No |
 | `min`, `max` | `numero` | Rango permitido |
 | `min_fotos` | `foto`, `escaneo` | Mínimo de fotos o de documentos escaneados |
+| `preguntas`, `puntaje_minimo`, `de_capacitacion` | `prueba` | Preguntas `{ texto, opciones, correcta }` y puntaje para aprobar. Con `de_capacitacion: true` se toman de la capacitación elegida al llenar. `correcta` solo la recibe `SUPER_ADMIN` |
 | `columnas`, `min_filas`, `precargar_nomina` | `tabla` | Columnas (sin tablas anidadas), mínimo de filas y si se carga la nómina |
 
 | Método y ruta | Cuerpo | Respuesta | Errores |
@@ -338,6 +342,26 @@ Un solo cálculo (`backend/operacion/cumplimiento.py`) alimenta el panel, los re
 - `Documento` incluye `estado`. `POST /api/documentos/` y `PATCH /api/documentos/{id}/` aceptan `tipo`.
 - Calendario: una tarea de hoy pasa a `ATRASADA` al cumplirse su hora.
 
+### 5.7 Capacitaciones, negativas, tareas y cierre diario
+
+| Método y ruta | Descripción |
+|---|---|
+| `GET /api/capacitaciones/` | `[{ id, empresa_id, tema, contenido, preguntas, puntaje_minimo, activa, autor, creado }]`, sin `correcta`. El trabajador recibe `403` |
+| `POST /api/capacitaciones/` | `{ empresa_id, tema, contenido, preguntas, puntaje_minimo }`. Administradores y prevencionista |
+| `GET` y `PATCH /api/capacitaciones/{id}/` | Con las respuestas, solo para quien puede crearlas. `PATCH` acepta `{ activa }`: el contenido no se modifica, se crea otra |
+| `GET /api/reinducciones/` | Última prueba reprobada por persona y tema: `{ empresa_id, trabajador_id, trabajador, servicio_id, tema, puntaje, registro_id, fecha, capacitacion_id }`. `capacitacion_id: null` si no hay una activa con ese tema |
+| `POST /api/registros/{id}/resolucion/` | `{ decision, evaluacion, medidas, firma }`. `decision`: `DETENIDA`, `MODIFICADA` o `REANUDADA`; `medidas` es opcional solo en la primera. Administradores y prevencionista. Deja el registro `APROBADO`; `409` si ya estaba resuelta |
+| `GET /api/cierres/{id}/pdf/` | PDF del cierre, con los registros del día y los pendientes. Todos menos el trabajador |
+
+- **Registro de capacitación (`SC-PRP-CAP-01`).** `POST /api/registros/` exige `capacitacion_id`. `resultado` trae una entrada por asistente, `<tabla>.<fila>.<columna>`, con `trabajador_id`.
+- **Negativa (`SC-PRP-NEG-01`).** También la registra el trabajador, solo con su propia ficha. `POST .../validacion/` responde `400`: una negativa se resuelve, no se aprueba ni se rechaza.
+- El registro incluye `capacitacion_id`, `tema` y `decision`; su detalle, además, `resolucion`.
+- Alertas: tipo nuevo `REINDUCCION`.
+- Tareas y calendario: `cargos`, `procedimiento`, `documentos` (tipos exigidos) y `documentos_faltantes`.
+- `GET /api/cierres/` incluye `programadas`. Cerrar como `COMPLETO` un día sin tareas programadas responde `400`.
+- El panel incluye `justificados`: pendientes de cierres con observaciones de los últimos 30 días que siguen sin completarse.
+- `alerta_termino` aparece a 3 días del término solo si queda algo pendiente en la faena.
+
 ---
 
 ## 6. Cómo verificar que se cumple
@@ -353,6 +377,7 @@ Un solo cálculo (`backend/operacion/cumplimiento.py`) alimenta el panel, los re
 | 1.0 | 15-11-2026 | Primera versión: autenticación, clientes, nómina, carpetas, documentos, formatos con versiones y registros con validación. |
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
+| 2.6 | 22-12-2026 | Sección 5.7: capacitaciones con prueba y reinducciones; negativa registrada por el trabajador y resuelta por el prevencionista; PDF del cierre, `programadas` y `justificados`; cargos, procedimiento y documentos por tarea; el prevencionista gestiona faenas; edición y baja de trabajadores; `correcta` ya no se envía en los formatos, salvo a `SUPER_ADMIN`. |
 | 2.5 | 22-12-2026 | Sección 5.6: un solo cálculo de cumplimiento, `nivel=panel` y `nivel=carpeta`; requisitos con base legal, alcance, vigencia, edición, reactivación, historial y lista por trabajador; `estado` y `tipo` en documentos; tareas de hoy atrasadas según su hora. |
 | 2.4 | 22-12-2026 | Registros: listas sin `valores`, con `desde` y `pagina`; `corrige`, `correccion`, `fecha_jornada` y `validado_por`; `errores` por campo; reglas de firma, fotos, listas y adjuntos; adjuntos con contenido; `integro` puede ser `null`. Documentos: un archivo por escaneo; `409` al descargar un archivo que no coincide con su huella. |
 | 2.3 | 22-12-2026 | Documentos con `servicio_id`, `trabajadores` y `por_asignar`; filtros `servicio` y `trabajador`; `PATCH /api/documentos/{id}/`; alcance por faena en toda la API; registros del trabajador limitados a su parte; las rutas `/api/empresas/{id}/departamentos/…` aplican las mismas reglas y auditoría. |

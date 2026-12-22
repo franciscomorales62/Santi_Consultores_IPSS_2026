@@ -134,7 +134,7 @@ class RegistrosCierreTests(Base):
         cap = Formato.objects.get(codigo='SC-PRP-CAP-01')
         valores = {'tema': 'LOTO', 'tipo': 'Reinducción', 'trabajador': self.nomina[0].pk,
                    'prueba': {'0': 0, '1': 0, '2': 0}, 'firma_trabajador': PNG, 'firma_relator': PNG}
-        r = self.enviar(valores, formato=cap)
+        r = self.enviar(valores, formato=cap, version=1)  # versión anterior: la prueba venía en el formato
         self.assertEqual(r.status_code, 201, r.data)
         self.assertEqual(r.data['resultado']['prueba']['aprobado'], False)
 

@@ -12,7 +12,7 @@ const CLASE_REQUISITO: Record<Requisito['estado'], string> = { ...CLASE_ESTADO, 
 const ALCANCES = { EMPRESA: 'Uno por empresa', TRABAJADOR: 'Uno por cada trabajador' }
 const TEXTO_ALERTA: Record<Alerta['tipo'], string> = {
   VENCIDO: 'Vencido', FALTA: 'Falta documento', OBSERVACION: 'Observación vencida', POR_VENCER: 'Por vencer',
-  NEGATIVA: 'Negativa a tarea', NO_APTO: 'Trabajador NO APTO',
+  NEGATIVA: 'Negativa a tarea', NO_APTO: 'Trabajador NO APTO', REINDUCCION: 'Reinducción pendiente',
 }
 
 /** RF_07: catálogo de requisitos por mandante, su estado y las alertas de vencimiento. */
