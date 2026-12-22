@@ -106,7 +106,10 @@ describe('B-31 y B-29 · archivos', () => {
 describe('B-08 · corregir un registro rechazado', () => {
   it('la tarea vuelve a quedar pendiente y el calendario también', async () => {
     const { api, usuario, r } = await conReporteRechazado()
-    const estado = async () => tareasDelDia(await api.listarFormatos(), await api.listarRegistros(usuario), usuario.id, new Date(`${hoyIso()}T07:00:00`))
+    await api.login('admin@andinos.cl', 'demo1234')
+    await api.programarTarea({ servicio_id: 1, formato_id: 6, frecuencia: 'DIARIA', fecha_inicio: hoyIso(), hora: '23:59', responsable: 'SUPERVISOR' })
+    await api.login('supervisor@andinos.cl', 'demo1234')
+    const estado = async () => tareasDelDia(await api.listarFormatos(), await api.calendario(hoyIso(), hoyIso()), await api.listarRegistros(usuario), usuario)
       .find((t) => t.formato.id === 6)!.estado
     expect(await estado()).toBe('PENDIENTE')
     await api.crearRegistro({ formato_id: 6, codigo: r.codigo, version: 1, empresa_id: 1, servicio_id: 1, usuario_id: usuario.id, automaticos: auto, valores: valoresReporte, corrige: r.id })

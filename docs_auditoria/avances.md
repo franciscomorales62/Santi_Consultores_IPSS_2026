@@ -7,18 +7,19 @@
 | **Punto de partida** | commit `ad5f58c` |
 | **Etapa 1** | commit `89e1d5e` |
 | **Etapa 2** | commit `f7ddc85` |
-| **Etapa 3** | commit `feat: etapa 3 de la hoja de ruta` |
-| **Pendiente** | Etapas 4 a 8 de la [hoja de ruta](HOJA_DE_RUTA.md) |
+| **Etapa 3** | commit `29c9adb` |
+| **Etapa 4** | commit `feat: etapa 4 de la hoja de ruta` |
+| **Pendiente** | Etapas 5 a 8 de la [hoja de ruta](HOJA_DE_RUTA.md) |
 
 Bitácora resumida de lo trabajado en el código: qué cambió, qué mejoró y qué se eliminó. Se agrega una sección al terminar cada etapa. Los códigos `B-xx` corresponden a los hallazgos del [informe de brechas](INFORME_BRECHAS_2.md).
 
 ## Resumen
 
-| | Inicio | Etapa 1 | Etapa 2 | Etapa 3 |
-|---|:-:|:-:|:-:|:-:|
-| Pruebas del backend | 216 | 228 | 241 | 262 |
-| Pruebas del frontend | 191 | 204 | 209 | 219 |
-| Hallazgos resueltos | – | B-01, B-02, B-05, B-06, B-28, B-36, B-41 y parte de B-20 | B-03, B-04, B-12, B-13, B-19, B-37 y el resto de B-20 | B-08, B-09, B-10, B-11, B-26, B-29, B-31, B-32, B-33, B-35 y el resto de B-12 |
+| | Inicio | Etapa 1 | Etapa 2 | Etapa 3 | Etapa 4 |
+|---|:-:|:-:|:-:|:-:|:-:|
+| Pruebas del backend | 216 | 228 | 241 | 262 | 282 |
+| Pruebas del frontend | 191 | 204 | 209 | 219 | 226 |
+| Hallazgos resueltos | – | B-01, B-02, B-05, B-06, B-28, B-36, B-41 y parte de B-20 | B-03, B-04, B-12, B-13, B-19, B-37 y el resto de B-20 | B-08, B-09, B-10, B-11, B-26, B-29, B-31, B-32, B-33, B-35 y el resto de B-12 | B-07, B-14, B-15, B-16 y B-18 |
 
 - No se eliminó ningún archivo del proyecto. Se reemplazaron o quitaron partes del código, detalladas en cada etapa.
 - El archivo de estilos `frontend/src/index.css` no cambió, y no se agregaron librerías.
@@ -163,18 +164,69 @@ El detalle de la API está en el [contrato](../docs/CONTRATO_API.md), versión 2
 
 ---
 
+## Etapa 4 · Requisitos y cumplimiento
+
+### Cambios y mejoras
+
+| Hallazgo | Antes | Ahora | Código principal |
+|---|---|---|---|
+| **B-07** Porcentajes | Cada sección calculaba el suyo: una tarjeta podía decir 0 % y la tabla 44 % | Un solo cálculo en el servidor. El panel se actualiza solo cada 4 segundos | `cumplimiento.py`: `Calculo`; `api_cierre.py`: `CumplimientoView`; `Dashboard.tsx` |
+| **B-14** Escaneos | Quedaban con tipo "Escaneo" y no cumplían ningún requisito | Se pide el tipo al subirlos, y los antiguos se pueden clasificar | `api.py`; `Documentos.tsx`: `TipoDocumento`, `IndicarTipo` |
+| **B-15** Requisito quitado | No se podía volver a crear | Se reactiva con los datos nuevos y conserva su historial | `api_ea3.py`: `guardar_requisito` |
+| **B-16** Catálogo (RF_07) | Solo mandante, nombre, tipo y días de aviso | Base legal común, departamento, obligatoriedad, vigencia en días, exigencia por empresa o por trabajador, edición, filtro e historial | `models.py`: `Requisito`, `CambioEstado`; `Requisitos.tsx` |
+| **B-16** Lista por trabajador | No existía | Se genera según el mandante de su faena. Se ve en la nómina y en los documentos del trabajador | `RequisitosTrabajadoresView`; `ExigidosTrabajador.tsx` |
+| **B-16** Aviso por correo | No existía | Un comando diario avisa 15 días antes, una sola vez por documento a cada responsable | `avisar_vencimientos.py`; `AvisoVencimiento` |
+| **B-18** Tareas del día | Usaban la frecuencia del formato, no el calendario | Muestran lo programado en cada faena, con el mismo estado del calendario | `formatos.ts`: `tareasDelDia`; `CalendarioView` |
+
+Otras mejoras:
+
+- Al tocar una barra del panel se filtran los pendientes de esa empresa, departamento, carpeta o faena.
+- Un documento antiguo reemplazado por uno vigente ya no baja el porcentaje ni genera alertas.
+- Un registro por aprobar o rechazado no cuenta como documento vigente.
+
+### Eliminado o reemplazado
+
+- El cálculo de cumplimiento del navegador (`resumirCumplimiento`) y los que tenía por separado cada vista del servidor.
+- El redondeo a favor. Ahora 100 % significa que no falta nada.
+- Las tres consultas del panel. Las reemplaza una sola.
+- La regla que marcaba como pendientes todos los formatos diarios, aunque no estuvieran programados.
+- El estado `FALTANTE` del frontend, unificado con `FALTA` del servidor.
+
+### Archivos nuevos
+
+| Archivo | Para qué sirve |
+|---|---|
+| `backend/operacion/cumplimiento.py` | Cálculo único e historial de estados |
+| `backend/operacion/management/commands/avisar_vencimientos.py` | Proceso diario de avisos |
+| `backend/operacion/migrations/0006_requisitos_historial_y_avisos.py` | Campos de requisitos, historial y avisos enviados |
+| `frontend/src/components/ExigidosTrabajador.tsx` | Tabla de documentos exigidos a un trabajador |
+| `frontend/src/hooks/usePanelCumplimiento.ts` | Actualización automática del panel |
+| `frontend/src/api/mock/cumplimiento.ts` | El mismo cálculo para la demo sin servidor |
+| `backend/operacion/tests_etapa4.py`, `frontend/src/test/etapa4.test.tsx` | Pruebas de la etapa |
+
+El detalle de la API está en el [contrato](../docs/CONTRATO_API.md), versión 2.5.
+
+---
+
 ## Antes de publicar
 
 1. Enviar los registros pendientes de todos los dispositivos. Las asistencias "Presente" sin firma y los adjuntos antiguos guardados solo con su nombre serán rechazados.
-2. Respaldar la base de datos: hay tres migraciones nuevas (`usuarios/0015`, `usuarios/0016` y `operacion/0005`).
+2. Respaldar la base de datos: hay cuatro migraciones nuevas (`usuarios/0015`, `usuarios/0016`, `operacion/0005` y `operacion/0006`).
 3. Asignar faenas a los supervisores. Sin ellas no pueden registrar.
 4. Revisar que cada trabajador con cuenta tenga una ficha en la nómina con el mismo RUT.
 5. Resolver los documentos "Por asignar".
 6. Avisar que todas las personas tendrán que iniciar sesión de nuevo una vez.
 7. Usar HTTPS. Sin él, los registros pendientes se guardan sin cifrar en el dispositivo.
 8. Si hay un proxy con certificado delante de nginx, definir `DJANGO_PROXIES=2`.
+9. Avisar a la clienta que los porcentajes van a cambiar: ahora se cuentan los documentos que faltan.
+10. Programar en el calendario las tareas de cada faena. Un formato diario sin programar aparece como "Cuando corresponda".
+11. Revisar el departamento y el alcance de los requisitos existentes: quedan en Administración y por empresa.
+12. Indicar el tipo de los documentos escaneados antiguos.
+13. Configurar el correo (`SANTIAPP_SMTP_*`) en `.env` y programar el aviso diario, por ejemplo a las 7:00 desde la carpeta del proyecto:
+    `0 7 * * * cd /ruta/santiapp && docker compose -f compose.produccion.yml exec -T backend python manage.py avisar_vencimientos`
 
 **Por confirmar con la clienta:**
 
+- La lista de documentos de la base legal común. El catálogo queda listo, pero vacío.
 - El prevencionista sin faenas asignadas sigue viendo toda la empresa.
 - Al corregir un registro rechazado, las firmas se piden otra vez.

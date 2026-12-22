@@ -18,16 +18,17 @@ export function Tareas() {
   const api = useApi()
   const usuario = useUsuario()
   const cargar = useCallback(
-    () => Promise.all([api.listarFormatos(), api.listarRegistros(usuario, ayer()), api.listarServicios(usuario)]),
+    () => Promise.all([api.listarFormatos(), api.listarRegistros(usuario, ayer()), api.listarServicios(usuario), api.calendario(hoyIso(), hoyIso())]),
     [api, usuario],
   )
   const { datos, error, cargando } = useCarga(cargar)
   if (cargando) return <p className="cargando">Cargando…</p>
   if (error) return <p className="error">{error}</p>
-  const [formatos, registros, servicios] = datos!
+  const [formatos, registros, servicios, eventos] = datos!
   // El prevencionista ve los formatos de Prevención; el supervisor, todos los publicados.
   const visibles = usuario.rol === 'PREVENCIONISTA' ? formatos.filter((f) => f.departamento === 'PRP') : formatos
-  const tareas = tareasDelDia(visibles, registros, usuario.id)
+  const tareas = tareasDelDia(visibles, eventos, registros, usuario)
+  const variasFaenas = new Set(tareas.map((t) => t.programada?.servicio_id).filter(Boolean)).size > 1
   const avance = avanceDiario(tareas)
   const servicio = servicios.find((s) => s.id === usuario.servicio_id)
   const fecha = new Date().toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long' })
@@ -42,7 +43,7 @@ export function Tareas() {
         </div>
         <div className="anillo" style={{ '--p': avance } as CSSProperties} aria-label={`Avance diario ${avance} por ciento`}>
           <span>{avance}%</span>
-          <small>formatos diarios</small>
+          <small>tareas hoy</small>
         </div>
       </div>
 
@@ -52,13 +53,14 @@ export function Tareas() {
 
       <ul className="tareas">
         {tareas.map((t, i) => (
-          <li key={t.formato.id} className={`tarea tarea-${t.estado.toLowerCase()}`} style={{ '--i': i } as CSSProperties}>
-            <Link to={`/tareas/${t.formato.id}`}>
+          <li key={t.clave} className={`tarea tarea-${t.estado.toLowerCase()}`} style={{ '--i': i } as CSSProperties}>
+            <Link to={`/tareas/${t.formato.id}${t.programada ? `?servicio=${t.programada.servicio_id}` : ''}`}>
               <span className="tarea-codigo">{t.formato.codigo}</span>
               <strong>{t.formato.nombre}</strong>
               <small>
-                {NOMBRE_DEPTO[t.formato.departamento]} · {NOMBRE_FRECUENCIA[t.formato.frecuencia]}
-                {t.formato.hora_limite && ` · antes de las ${t.formato.hora_limite}`}
+                {NOMBRE_DEPTO[t.formato.departamento]} · {NOMBRE_FRECUENCIA[t.programada?.frecuencia ?? t.formato.frecuencia]}
+                {(t.programada?.hora ?? t.formato.hora_limite) && ` · antes de las ${t.programada?.hora ?? t.formato.hora_limite}`}
+                {variasFaenas && t.programada && ` · ${t.programada.servicio}`}
                 {t.registrosHoy > 1 && ` · ${t.registrosHoy} registros hoy`}
               </small>
               <span className={`estado-tarea et-${t.estado.toLowerCase()}`}>{TEXTO_ESTADO[t.estado]}</span>

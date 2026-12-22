@@ -143,17 +143,58 @@ class Observacion(models.Model):
 
 
 class Requisito(models.Model):
-    """RF_07: documento que exige un mandante a la empresa (catálogo de requisitos)."""
-    empresa = models.ForeignKey(Empresa, on_delete=models.PROTECT, related_name='requisitos')
-    mandante = models.CharField(max_length=180)
+    """RF_07: catálogo de documentos exigidos. Sin empresa ni mandante es la base legal, común a todas."""
+    class Alcance(models.TextChoices):
+        EMPRESA = 'EMPRESA'
+        TRABAJADOR = 'TRABAJADOR'
+
+    empresa = models.ForeignKey(Empresa, on_delete=models.PROTECT, null=True, blank=True, related_name='requisitos')
+    mandante = models.CharField(max_length=180, blank=True, default='')
     nombre = models.CharField(max_length=180)
     tipo_documento = models.CharField(max_length=100)
+    departamento = models.CharField(max_length=4, choices=DEPARTAMENTOS, default='ADM')
+    # EMPRESA: un documento para toda la empresa. TRABAJADOR: uno por cada trabajador de sus faenas.
+    alcance = models.CharField(max_length=10, choices=Alcance.choices, default=Alcance.EMPRESA)
+    obligatorio = models.BooleanField(default=True)
+    # Si el documento no indica su vencimiento, vence a los días indicados desde su fecha.
+    vigencia_dias = models.PositiveSmallIntegerField(null=True, blank=True)
     dias_aviso = models.PositiveSmallIntegerField(default=30)
     activo = models.BooleanField(default=True)
 
     class Meta:
         ordering = ('mandante', 'nombre', 'id')
-        constraints = [models.UniqueConstraint(fields=('empresa', 'mandante', 'tipo_documento'), name='requisito_unico')]
+        constraints = [models.UniqueConstraint(fields=('empresa', 'mandante', 'tipo_documento'), name='requisito_unico'),
+                       models.UniqueConstraint(fields=('tipo_documento',), condition=models.Q(empresa=None),
+                                               name='requisito_base_legal_unico')]
+
+
+class CambioEstado(models.Model):
+    """RF_07 CA9: historial de estados de cada requisito o documento exigido."""
+    empresa = models.ForeignKey(Empresa, on_delete=models.PROTECT, related_name='cambios_estado')
+    clave = models.CharField(max_length=40)
+    requisito = models.ForeignKey(Requisito, on_delete=models.SET_NULL, null=True, blank=True, related_name='cambios')
+    trabajador = models.ForeignKey(TrabajadorNomina, on_delete=models.SET_NULL, null=True, blank=True)
+    documento = models.ForeignKey(Documento, on_delete=models.SET_NULL, null=True, blank=True, related_name='cambios_estado')
+    anterior = models.CharField(max_length=12, blank=True, default='')
+    nuevo = models.CharField(max_length=12)
+    fecha = models.DateTimeField(auto_now_add=True)
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    responsable = models.CharField(max_length=180)
+
+    class Meta:
+        ordering = ('-id',)
+        indexes = [models.Index(fields=('empresa', 'clave', '-id'), name='cambio_estado_ultimo')]
+
+
+class AvisoVencimiento(models.Model):
+    """RF_07 CA5: correo ya enviado. Si el documento cambia de vencimiento, se vuelve a avisar."""
+    documento = models.ForeignKey(Documento, on_delete=models.CASCADE, related_name='avisos')
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    fecha_vencimiento = models.DateField()
+    enviado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=('documento', 'usuario', 'fecha_vencimiento'), name='aviso_unico')]
 
 
 class TareaProgramada(models.Model):

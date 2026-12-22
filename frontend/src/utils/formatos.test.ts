@@ -1,4 +1,4 @@
-import type { Formato, Registro } from '../types'
+import type { EventoCalendario, Formato, Registro } from '../types'
 import { formatosIniciales } from '../api/mock/formatos'
 import { avanceDiario, horaActual, hoyIso, tareasDelDia } from './formatos'
 
@@ -22,30 +22,35 @@ describe('tareas del día', () => {
     expect(horaActual(AHORA)).toBe('09:30')
   })
 
+  const evento = (f: Formato, estado: EventoCalendario['estado'], extra: Partial<EventoCalendario> = {}): EventoCalendario => ({
+    id: f.id, tarea_id: f.id, servicio_id: 1, servicio: 'Faena', formato_id: f.id, codigo: f.codigo, formato: f.nombre, frecuencia: 'DIARIA',
+    fecha_inicio: '2026-11-01', fecha_fin: null, hora: '09:00', responsable: 'SUPERVISOR', fecha: '2026-11-15', estado, ...extra,
+  })
+  const supervisor = { id: 3, rol: 'SUPERVISOR' as const }
+
   it('solo muestra formatos publicados', () => {
-    const tareas = tareasDelDia(formatos, [], 3, AHORA)
-    expect(tareas).toHaveLength(6)
-    expect(tareasDelDia(formatos.map((f) => ({ ...f, estado: 'PAUSADO' as const })), [], 3, AHORA)).toHaveLength(0)
+    expect(tareasDelDia(formatos, [], [], supervisor, AHORA)).toHaveLength(6)
+    const pausados = formatos.map((f) => ({ ...f, estado: 'PAUSADO' as const }))
+    expect(tareasDelDia(pausados, [evento(charla, 'PENDIENTE')], [], supervisor, AHORA)).toHaveLength(0)
   })
 
-  it('marca atrasadas, pendientes, a demanda y hechas, en ese orden', () => {
-    const tareas = tareasDelDia(formatos, [registro(reporte), registro(epp)], 3, AHORA)
-    const estado = (f: Formato) => tareas.find((t) => t.formato.id === f.id)!.estado
-    expect(estado(charla)).toBe('ATRASADA') // límite 09:00
-    expect(estado(reporte)).toBe('HECHA')
-    expect(estado(epp)).toBe('HECHA')
-    expect(tareas[0].estado).toBe('ATRASADA')
-    expect(tareas[tareas.length - 1].estado).toBe('HECHA')
+  it('B-18: usa el estado y la hora del calendario; lo no programado queda a demanda', () => {
+    const tareas = tareasDelDia(formatos, [evento(reporte, 'PENDIENTE', { hora: '18:00' }), evento(charla, 'ATRASADA')], [registro(epp)], supervisor, AHORA)
+    expect(tareas.slice(0, 2).map((t) => [t.formato.id, t.estado])).toEqual([[charla.id, 'ATRASADA'], [reporte.id, 'PENDIENTE']])
+    expect(tareas[tareas.length - 1]).toMatchObject({ formato: { id: epp.id }, estado: 'HECHA' })
+    expect(tareas.filter((t) => t.estado === 'A_DEMANDA')).toHaveLength(3)
   })
 
-  it('no cuenta registros de otro usuario ni de otro día', () => {
-    const tareas = tareasDelDia(formatos, [registro(charla, 99), registro(charla, 3, '2026-11-14')], 3, AHORA)
-    expect(tareas.find((t) => t.formato.id === charla.id)!.estado).toBe('ATRASADA')
-    expect(tareasDelDia(formatos, [], 3, new Date(2026, 10, 15, 7, 0)).find((t) => t.formato.id === charla.id)!.estado).toBe('PENDIENTE')
+  it('no toma tareas de otro responsable ni registros ajenos, de otro día o rechazados', () => {
+    const registros = [registro(charla, 99), registro(charla, 3, '2026-11-14'), { ...registro(charla), estado: 'RECHAZADO' as const }]
+    const [t] = tareasDelDia(formatos, [evento(charla, 'PENDIENTE', { responsable: 'PREVENCIONISTA' })], registros, supervisor, AHORA).filter((x) => x.formato.id === charla.id)
+    expect(t).toMatchObject({ estado: 'A_DEMANDA', registrosHoy: 0 })
   })
 
-  it('calcula el avance de los formatos diarios', () => {
-    expect(avanceDiario(tareasDelDia(formatos, [registro(charla), registro(reporte)], 3, AHORA))).toBe(40)
+  it('la misma tarea en dos faenas aparece dos veces y el avance las cuenta', () => {
+    const tareas = tareasDelDia(formatos, [evento(charla, 'CUMPLIDA'), evento(charla, 'PENDIENTE', { tarea_id: 77, servicio_id: 2 })], [registro(charla)], supervisor, AHORA)
+    expect(tareas.filter((t) => t.programada).map((t) => [t.programada!.servicio_id, t.registrosHoy])).toEqual([[2, 0], [1, 1]])
+    expect(avanceDiario(tareas)).toBe(50)
     expect(avanceDiario([])).toBe(100)
   })
 })

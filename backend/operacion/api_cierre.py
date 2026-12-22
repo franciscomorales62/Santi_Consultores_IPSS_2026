@@ -10,22 +10,24 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from usuarios.models import Documento
 from usuarios.permisos_empresa import GERENTE, PREVENCIONISTA, REVISOR, SUPER_ADMIN, SUPERVISOR, TRABAJADOR
 
 from .api import (
-    A_CODIGO_PAUTA, cumplidos, documentos_visibles, empresa_permitida, empresas_visibles, error, fecha_o_nada, nomina_visible,
+    cumplidos, empresa_permitida, empresas_visibles, error, fecha_o_nada, nomina_visible,
     puede, registro_json,
     registros_visibles, servicio_json, servicios_visibles, solo_no_trabajador, trabajador_json,
 )
-from .api_ea3 import auditar, estado_documento, ocurre, requisito_json
+from .api_ea3 import auditar, ocurre
+from .cumplimiento import Calculo, fila, item_json, porcentaje, registrar_cambios, semaforo
 from .models import (
-    AsignacionServicio, CierreDiario, Registro, Requisito, Servicio, TareaProgramada, TrabajadorNomina,
+    AsignacionServicio, CierreDiario, Registro, Servicio, TareaProgramada, TrabajadorNomina,
 )
 from .pdf_registro import huella, verificar
 from .reglas import ids_trabajador
 
 ADMINS = (SUPER_ADMIN, GERENTE)
+MAX_PENDIENTES = 1000
+URGENCIA = {'VENCIDO': 0, 'FALTA': 1, 'RECHAZADO': 2, 'POR_APROBAR': 3, 'POR_VENCER': 4}
 
 
 def solo_admins(usuario):
@@ -58,6 +60,7 @@ def guardar_servicio(request, s):
         error('La fecha de término es anterior al inicio')
     s.save()
     auditar(request, 'CREAR' if nuevo else 'EDITAR', 'faena', s.id, s.nombre, s.empresa)
+    registrar_cambios([s.empresa], request.user)
     return Response(servicio_json(s), status=201 if nuevo else 200)
 
 
@@ -97,6 +100,8 @@ def guardar_trabajador(request, t):
     except IntegrityError:
         error('Ya existe un trabajador con ese RUT en la empresa')
     auditar(request, 'CREAR' if nuevo else 'EDITAR', 'nomina', t.id, t.nombre, t.empresa)
+    # RF_07 CA2: al quedar en una faena, se le exigen los documentos de la base legal y del mandante.
+    registrar_cambios([t.empresa], request.user)
     return Response(trabajador_json(t), status=201 if nuevo else 200)
 
 
@@ -190,33 +195,6 @@ class VerificarRegistroView(APIView):
 # RF_11: indicador de cumplimiento calculado en el servidor
 # ---------------------------------------------------------------------------
 
-def _pct(vigentes, total):
-    return round(100 * vigentes / total) if total else 100
-
-
-def _semaforo(pct):
-    return 'VERDE' if pct >= 90 else 'AMARILLO' if pct >= 70 else 'ROJO'
-
-
-def cumplimiento_empresa(empresa, hoy, visibles):
-    """Vigentes ÷ requeridos: requisitos del mandante (FALTA cuenta como no vigente) + documentos
-    obligatorios (los registros cuentan solo si fueron aprobados)."""
-    items = []
-    for r in Requisito.objects.filter(empresa=empresa, activo=True):
-        e = requisito_json(r, hoy)['estado']
-        items.append(('REQUISITO', None, e in ('VIGENTE', 'POR_VENCER')))
-    docs = visibles.filter(carpeta__departamento__empresa=empresa, obligatorio=True)
-    aprobados = set(Registro.objects.filter(empresa=empresa, estado=Registro.Estado.APROBADO).values_list('documento_id', flat=True))
-    origen_formato = Documento.Origen.FORMATO
-    for d in docs:
-        if d.origen == origen_formato:
-            ok = d.id in aprobados
-        else:
-            ok = estado_documento(d, hoy) != 'VENCIDO'
-        items.append(('DOCUMENTO', A_CODIGO_PAUTA.get(d.carpeta.departamento.codigo, d.carpeta.departamento.codigo), ok))
-    return items
-
-
 def cumplimiento_faena(servicio, hoy):
     desde = max(servicio.fecha_inicio, hoy - timedelta(days=30))
     hasta = min(servicio.fecha_termino or hoy, hoy)
@@ -234,37 +212,59 @@ def cumplimiento_faena(servicio, hoy):
     return total, cumplidas, dias_restantes
 
 
+def filas_empresas(calculo):
+    return [{'empresa_id': e.pk, 'nombre': e.razon_social, **fila([i for i in calculo.exigidos if i['empresa_id'] == e.pk])}
+            for e in calculo.empresas]
+
+
+def filas_departamentos(calculo):
+    return [{'empresa_id': e.pk, 'departamento': dep, **fila([i for i in calculo.exigidos if i['empresa_id'] == e.pk
+                                                             and i['departamento'] == dep])}
+            for e in calculo.empresas for dep in ('PRP', 'RRHH', 'OPE', 'ADM')]
+
+
+def filas_carpetas(calculo):
+    """Solo carpetas con documentos exigidos. `carpeta: null` reúne los requisitos que aún no tienen documento."""
+    grupos = {}
+    for i in calculo.exigidos:
+        grupos.setdefault((i['empresa_id'], i['departamento'], i['carpeta']), []).append(i)
+    return [{'empresa_id': e, 'departamento': d, 'carpeta': c, **fila(items)}
+            for (e, d, c), items in sorted(grupos.items(), key=lambda g: (g[0][0], g[0][1], g[0][2] or ''))]
+
+
+def filas_faenas(usuario, calculo, hoy):
+    """Avance de las tareas programadas y, en `documentos`, el cumplimiento documental de la faena."""
+    filas = []
+    for s in servicios_visibles(usuario).filter(empresa__in=calculo.empresas):
+        total, cumplidas, restantes = cumplimiento_faena(s, hoy)
+        pct = porcentaje(cumplidas, total)
+        filas.append({'id': s.id, 'empresa_id': s.empresa_id, 'nombre': s.nombre, 'requeridos': total,
+                      'vigentes': cumplidas, 'porcentaje': pct, 'semaforo': semaforo(pct), 'dias_restantes': restantes,
+                      'alerta_termino': restantes is not None and 0 <= restantes <= 3,
+                      'documentos': fila([i for i in calculo.exigidos if s.id in i['servicio_ids']])})
+    return filas
+
+
 class CumplimientoView(APIView):
+    """`?nivel=empresa|departamento|carpeta|faena` entrega una lista; `?nivel=panel`, todo en una sola lectura."""
     permission_classes = (IsAuthenticated,)
 
     def get(self, request):
         solo_no_trabajador(request.user)
         hoy = date.today()
         nivel = request.query_params.get('nivel', 'empresa')
-        filas = []
-        if nivel == 'faena':
-            for s in servicios_visibles(request.user):
-                total, cumplidas, restantes = cumplimiento_faena(s, hoy)
-                pct = _pct(cumplidas, total)
-                filas.append({'id': s.id, 'empresa_id': s.empresa_id, 'nombre': s.nombre, 'requeridos': total,
-                              'vigentes': cumplidas, 'porcentaje': pct, 'semaforo': _semaforo(pct),
-                              'dias_restantes': restantes,
-                              'alerta_termino': restantes is not None and 0 <= restantes <= 3})
-            return Response(filas)
-        visibles = documentos_visibles(request.user)
-        for empresa in empresas_visibles(request.user):
-            items = cumplimiento_empresa(empresa, hoy, visibles)
-            if nivel == 'departamento':
-                for dep in ('PRP', 'RRHH', 'OPE', 'ADM'):
-                    sub = [i for i in items if i[1] == dep]
-                    pct = _pct(sum(i[2] for i in sub), len(sub))
-                    filas.append({'empresa_id': empresa.id, 'departamento': dep, 'requeridos': len(sub),
-                                  'vigentes': sum(i[2] for i in sub), 'porcentaje': pct, 'semaforo': _semaforo(pct)})
-            else:
-                pct = _pct(sum(i[2] for i in items), len(items))
-                filas.append({'empresa_id': empresa.id, 'nombre': empresa.razon_social, 'requeridos': len(items),
-                              'vigentes': sum(i[2] for i in items), 'porcentaje': pct, 'semaforo': _semaforo(pct)})
-        return Response(filas)
+        niveles = {'empresa': filas_empresas, 'departamento': filas_departamentos, 'carpeta': filas_carpetas,
+                   'faena': lambda c: filas_faenas(request.user, c, hoy)}
+        if nivel != 'panel' and nivel not in niveles:
+            error('Nivel no válido')
+        calculo = Calculo(empresas_visibles(request.user).filter(activa=True), request.user, hoy)
+        if nivel != 'panel':
+            return Response(niveles[nivel](calculo))
+        pendientes = sorted((i for i in calculo.exigidos if i['estado'] != 'VIGENTE'), key=lambda i: (
+            URGENCIA[i['estado']], i['fecha_vencimiento'] or date.max, i['nombre']))
+        return Response({'empresas': filas_empresas(calculo), 'departamentos': filas_departamentos(calculo),
+                         'carpetas': filas_carpetas(calculo), 'faenas': filas_faenas(request.user, calculo, hoy),
+                         'pendientes': [item_json(i) for i in pendientes[:MAX_PENDIENTES]], 'total_pendientes': len(pendientes)})
 
 
 # ---------------------------------------------------------------------------

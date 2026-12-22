@@ -127,7 +127,7 @@ class CalendarioTests(Base):
 
     def programar(self, **extra):
         datos = {'servicio_id': self.servicio.pk, 'formato_id': self.formato.pk, 'frecuencia': 'DIARIA',
-                 'fecha_inicio': date.today().isoformat(), 'hora': '08:30', **extra}
+                 'fecha_inicio': date.today().isoformat(), 'hora': '23:59', **extra}
         return self.client.post('/api/tareas-programadas/', datos, format='json')
 
     def test_programa_y_expande_el_calendario(self):

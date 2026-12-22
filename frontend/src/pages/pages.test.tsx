@@ -148,8 +148,10 @@ describe('Usuarios, documentos y dashboard', () => {
   it('el dashboard muestra los pendientes de la empresa (RF_11)', async () => {
     renderApp()
     await ingresar('revisor@andinos.cl')
-    expect(await screen.findByText('Montajes Andinos SpA')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: /Pendientes \(4\)/ })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Montajes Andinos SpA' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Pendientes (7)' })).toBeInTheDocument()
+    // 4 documentos y 3 requisitos que todavía no tienen ninguno.
     expect(screen.getByText('Liquidación de sueldo')).toBeInTheDocument()
+    expect(screen.getByText('Certificado F30 de antecedentes laborales')).toBeInTheDocument()
   })
 })

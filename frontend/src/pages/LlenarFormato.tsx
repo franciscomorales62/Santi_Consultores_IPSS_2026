@@ -177,7 +177,8 @@ function Llenado({ formato, nomina, servicio, original }: {
 /** Pantalla de llenado de cualquier formato publicado (pauta, etapa 3). */
 export function LlenarFormato() {
   const { id } = useParams()
-  const corrige = Number(useSearchParams()[0].get('corrige')) || null
+  const [parametros] = useSearchParams()
+  const corrige = Number(parametros.get('corrige')) || null
   const api = useApi()
   const usuario = useUsuario()
   const cargar = useCallback(
@@ -186,7 +187,8 @@ export function LlenarFormato() {
     [api, usuario, corrige],
   )
   const { datos, error, cargando } = useCarga(cargar)
-  const [elegida, setElegida] = useState<number | null>(null)
+  // Al abrir una tarea del calendario, la faena ya viene elegida.
+  const [elegida, setElegida] = useState<number | null>(Number(parametros.get('servicio')) || null)
   if (cargando) return <p className="cargando">Cargando…</p>
   if (error) return <p className="error">{error}</p>
   const [formatos, nominaTotal, servicios, original] = datos!

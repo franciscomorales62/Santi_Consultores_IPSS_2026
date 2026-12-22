@@ -5,7 +5,7 @@
 | **Fecha** | 22-12-2026 |
 | **Punto de partida** | rama `main`, commit `ad5f58c` |
 | **Basada en** | [INFORME_BRECHAS_2.md](INFORME_BRECHAS_2.md): hallazgos B-01 a B-40 y tareas 1 a 38 |
-| **Estado** | Aprobada el 22-12-2026. Etapas 0 a 3 terminadas en la rama `cierre-final` |
+| **Estado** | Aprobada el 22-12-2026. Etapas 0 a 4 terminadas en la rama `cierre-final` |
 
 ## Resumen
 
@@ -189,15 +189,15 @@ Las rutas usan las abreviaturas del informe: `op/` = `backend/operacion/`, `us/`
 
 ### Etapa 4 · Requisitos y cumplimiento
 
-- [ ] **Tarea 15 (B-14, B-15).** Elegir el tipo al escanear y poder reactivar un requisito eliminado. `op/api.py`, `op/api_ea3.py`, `fe/pages/Documentos.tsx`
-- [ ] **Tarea 20 (B-16).** Completar RF_07. `op/models.py`, `op/api_ea3.py`, `fe/pages/Requisitos.tsx`
+- [x] **Tarea 15 (B-14, B-15).** Elegir el tipo al escanear y poder reactivar un requisito eliminado. `op/api.py`, `op/api_ea3.py`, `fe/pages/Documentos.tsx`
+- [x] **Tarea 20 (B-16).** Completar RF_07. `op/models.py`, `op/api_ea3.py`, `fe/pages/Requisitos.tsx`
   - catálogo con departamento, obligatoriedad y vigencia en días;
   - base legal común más lo que pide cada mandante;
   - lista de documentos exigidos al asignar un trabajador a una faena;
   - filtro por estado e historial de cambios de estado;
   - correo 15 días antes del vencimiento, con un comando diario que no repite avisos.
-- [ ] **Tarea 6 (B-07).** Un solo cálculo de cumplimiento, hecho en el servidor, para tarjetas, tablas y pendientes. Todo se actualiza junto. `op/api_cierre.py`, `fe/pages/Dashboard.tsx`
-- [ ] **Tarea 22 (B-18, RF_11).** "Tareas del día" y el calendario usan la misma programación de la faena. Detalle de pendientes y vencidos por faena, departamento y carpeta. `op/api_cierre.py`, `fe/pages/Tareas.tsx`
+- [x] **Tarea 6 (B-07).** Un solo cálculo de cumplimiento, hecho en el servidor, para tarjetas, tablas y pendientes. Todo se actualiza junto. `op/api_cierre.py`, `fe/pages/Dashboard.tsx`
+- [x] **Tarea 22 (B-18, RF_11).** "Tareas del día" y el calendario usan la misma programación de la faena. Detalle de pendientes y vencidos por faena, departamento y carpeta. `op/api_cierre.py`, `fe/pages/Tareas.tsx`
 
 **Termina cuando:**
 
@@ -207,6 +207,8 @@ Las rutas usan las abreviaturas del informe: `op/` = `backend/operacion/`, `us/`
 - el aviso por correo se envía una sola vez por documento.
 
 **Cuidado:** los porcentajes que ve el cliente **van a cambiar**, probablemente a la baja, porque hoy no se cuentan los documentos que faltan. Conviene avisarle antes. Los documentos de la base legal común los debe confirmar la clienta.
+
+**Resultado (22-12-2026):** terminada. Backend 282 pruebas y frontend 226, sin fallos. En el navegador, el panel abierto se actualizó solo en 2,7 s y todas las secciones mostraron el mismo porcentaje. `index.css` no cambió. Queda por fuera: la lista de la base legal, que debe confirmar la clienta, y la prueba con un servidor de correo real.
 
 ### Etapa 5 · Faenas, capacitaciones, negativa y cierre diario
 

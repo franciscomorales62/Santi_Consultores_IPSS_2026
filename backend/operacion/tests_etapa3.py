@@ -130,7 +130,7 @@ class CorreccionTests(Etapa3Base):
     def setUp(self):
         super().setUp()
         TareaProgramada.objects.all().delete()
-        TareaProgramada.objects.create(servicio=self.faena, formato=self.charla, frecuencia='DIARIA',
+        TareaProgramada.objects.create(servicio=self.faena, formato=self.charla, frecuencia='DIARIA', hora='23:59',
                                        fecha_inicio=HOY - timedelta(days=3))
 
     def estado_dia(self, dia=HOY):

@@ -1,14 +1,42 @@
-import { useCallback, useEffect, useState, type CSSProperties } from 'react'
-import type { FilaCumplimiento } from '../types'
-import { useApi } from '../api/ApiContext'
+import { useState, type CSSProperties, type KeyboardEvent } from 'react'
+import type { CumplimientoDocumental, Departamento, FilaDocumental, ItemExigido } from '../types'
 import { useUsuario } from '../auth/AuthContext'
 import { EstadoBadge } from '../components/EstadoBadge'
-import { useCarga } from '../hooks/useCarga'
-import { estadoDocumento, resumirCumplimiento, type ResumenCumplimiento } from '../utils/cumplimiento'
+import { usePanelCumplimiento } from '../hooks/usePanelCumplimiento'
+import { NOMBRE_DEPTO } from '../utils/documentos'
 
 const TEXTO_SEMAFORO = { VERDE: 'Al día', AMARILLO: 'Con alertas', ROJO: 'Crítico' }
 
-function Indicador({ titulo, r, i }: { titulo: string; r: ResumenCumplimiento; i: number }) {
+/** Parte del cumplimiento elegida al tocar una barra: filtra "Pendientes". */
+interface Filtro {
+  texto: string
+  empresa_id?: number
+  departamento?: Departamento
+  carpeta?: string | null
+  servicio_id?: number
+}
+
+const cumpleFiltro = (i: ItemExigido, f: Filtro) => (f.empresa_id === undefined || i.empresa_id === f.empresa_id)
+  && (f.departamento === undefined || i.departamento === f.departamento)
+  && (f.carpeta === undefined || i.carpeta === f.carpeta)
+  && (f.servicio_id === undefined || i.servicio_ids.includes(f.servicio_id))
+
+/** Barra de progreso que se puede tocar para ver qué falta (RF_11 CA4). */
+function Barra({ r, de, onElegir }: { r: CumplimientoDocumental; de: string; onElegir(): void }) {
+  const tecla = (e: KeyboardEvent) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return
+    e.preventDefault()
+    onElegir()
+  }
+  return (
+    <div className="barra-progreso" role="button" tabIndex={0} style={{ cursor: 'pointer' }} title="Ver qué falta"
+      aria-label={`Ver pendientes de ${de}`} onClick={onElegir} onKeyDown={tecla}>
+      <span style={{ width: `${r.porcentaje}%` }} />
+    </div>
+  )
+}
+
+function Indicador({ titulo, r, i, onElegir }: { titulo: string; r: CumplimientoDocumental; i: number; onElegir(): void }) {
   return (
     <div className={`tarjeta indicador semaforo-${r.semaforo.toLowerCase()}`} style={{ '--i': i } as CSSProperties}>
       <div className="indicador-cab">
@@ -16,10 +44,10 @@ function Indicador({ titulo, r, i }: { titulo: string; r: ResumenCumplimiento; i
         <span className="semaforo-txt"><i className="punto" />{TEXTO_SEMAFORO[r.semaforo]}</span>
       </div>
       <div className="porcentaje" aria-label={`Cumplimiento ${r.porcentaje} por ciento`}>{r.porcentaje}%</div>
-      <div className="barra-progreso"><span style={{ width: `${r.porcentaje}%` }} /></div>
+      <Barra r={r} de={titulo} onElegir={onElegir} />
       <ul className="conteos">
         <li><b>{r.vigentes}</b> vigentes</li>
-        <li><b>{r.porVencer}</b> por vencer</li>
+        <li><b>{r.por_vencer}</b> por vencer</li>
         <li><b>{r.vencidos}</b> vencidos</li>
         <li><b>{r.faltantes}</b> faltantes</li>
       </ul>
@@ -27,65 +55,99 @@ function Indicador({ titulo, r, i }: { titulo: string; r: ResumenCumplimiento; i
   )
 }
 
-/**
- * RF_11 CA1, CA3 y CA4 (H-14): indicador oficial calculado en el servidor (vigentes ÷ requeridos, incluidos
- * los requisitos sin documento), con detalle por departamento y por faena, actualizado cada 5 segundos.
- */
-function CumplimientoServidor() {
-  const api = useApi()
-  const [filas, setFilas] = useState<{ empresa: FilaCumplimiento[]; dep: FilaCumplimiento[]; faena: FilaCumplimiento[] } | null>(null)
-  const [detalle, setDetalle] = useState<number | null>(null)
-  useEffect(() => {
-    let vivo = true
-    const leer = () => Promise.all([api.cumplimiento('empresa'), api.cumplimiento('departamento'), api.cumplimiento('faena')])
-      .then(([empresa, dep, faena]) => { if (vivo) setFilas({ empresa, dep, faena }) })
-      .catch(() => undefined)
-    leer()
-    const t = setInterval(leer, 5000)
-    return () => { vivo = false; clearInterval(t) }
-  }, [api])
-  if (!filas || filas.empresa.length === 0) return null
+function TablaDetalle({ etiqueta, filas, nombre, onElegir }: {
+  etiqueta: string; filas: FilaDocumental[]; nombre(f: FilaDocumental): string; onElegir(f: FilaDocumental): void
+}) {
   return (
-    <>
-      <h2>Indicador de cumplimiento (vigentes ÷ requeridos)</h2>
-      <div className="tabla-scroll">
-        <table>
-          <thead><tr><th>Empresa</th><th>Vigentes</th><th>Requeridos</th><th>%</th><th>Semáforo</th><th></th></tr></thead>
-          <tbody>
-            {filas.empresa.map((f) => (
-              <tr key={f.empresa_id}>
-                <td>{f.nombre}</td><td>{f.vigentes}</td><td>{f.requeridos}</td><td><b>{f.porcentaje}%</b></td>
-                <td><span className={`badge semaforo-${f.semaforo.toLowerCase()}`}>{TEXTO_SEMAFORO[f.semaforo]}</span></td>
-                <td><button className="btn btn-sec btn-chico" onClick={() => setDetalle(detalle === f.empresa_id ? null : f.empresa_id)}>
-                  {detalle === f.empresa_id ? 'Ocultar detalle' : 'Ver detalle'}</button></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+    <div className="tabla-scroll">
+      <table aria-label={`Detalle por ${etiqueta.toLowerCase()}`}>
+        <thead><tr><th>{etiqueta}</th><th>Vigentes</th><th>Requeridos</th><th>%</th><th>Avance</th></tr></thead>
+        <tbody>
+          {filas.map((f) => (
+            <tr key={nombre(f)}>
+              <td>{nombre(f)}</td><td>{f.vigentes}</td><td>{f.requeridos}</td><td>{f.porcentaje}%</td>
+              <td><Barra r={f} de={nombre(f)} onElegir={() => onElegir(f)} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+const nombreCarpeta = (f: FilaDocumental) => `${f.departamento} · ${f.carpeta ?? 'Documentos por cargar'}`
+
+/** RF_11: cumplimiento por empresa, departamento, carpeta y faena. Todo sale de un solo cálculo del servidor. */
+export function Dashboard() {
+  const usuario = useUsuario()
+  const { panel, error } = usePanelCumplimiento()
+  const [detalle, setDetalle] = useState<number | null>(null)
+  const [filtro, setFiltro] = useState<Filtro | null>(null)
+
+  if (!panel) return error ? <p className="error">{error}</p> : <p>Cargando…</p>
+
+  const varias = usuario.rol === 'SUPER_ADMIN'
+  const pendientes = filtro ? panel.pendientes.filter((i) => cumpleFiltro(i, filtro)) : panel.pendientes
+  const total = filtro ? pendientes.length : panel.total_pendientes
+  const nombreEmpresa = (id: number) => panel.empresas.find((e) => e.empresa_id === id)?.nombre ?? '—'
+  function elegir(f: Filtro) {
+    setFiltro(f)
+    document.getElementById('pendientes')?.scrollIntoView?.({ behavior: 'smooth' })
+  }
+  const elegirEmpresa = (f: FilaDocumental) => {
+    setDetalle(f.empresa_id)
+    elegir({ texto: f.nombre ?? '', empresa_id: f.empresa_id })
+  }
+
+  return (
+    <section>
+      <h1>Cumplimiento documental</h1>
+      <div className="grilla">
+        {panel.empresas.map((e, i) => <Indicador key={e.empresa_id} i={i} titulo={e.nombre ?? ''} r={e} onElegir={() => elegirEmpresa(e)} />)}
       </div>
-      {detalle !== null && (
-        <div className="tabla-scroll">
-          <table aria-label="Detalle por departamento">
-            <thead><tr><th>Departamento</th><th>Vigentes</th><th>Requeridos</th><th>%</th></tr></thead>
-            <tbody>
-              {filas.dep.filter((d) => d.empresa_id === detalle).map((d) => (
-                <tr key={d.departamento}><td>{d.departamento}</td><td>{d.vigentes}</td><td>{d.requeridos}</td><td>{d.porcentaje}%</td></tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+
+      {panel.empresas.length > 0 && (
+        <>
+          <h2>Indicador de cumplimiento (vigentes ÷ requeridos)</h2>
+          <div className="tabla-scroll">
+            <table>
+              <thead><tr><th>Empresa</th><th>Vigentes</th><th>Requeridos</th><th>%</th><th>Semáforo</th><th></th></tr></thead>
+              <tbody>
+                {panel.empresas.map((f) => (
+                  <tr key={f.empresa_id}>
+                    <td>{f.nombre}</td><td>{f.vigentes}</td><td>{f.requeridos}</td><td><b>{f.porcentaje}%</b></td>
+                    <td><span className={`badge semaforo-${f.semaforo.toLowerCase()}`}>{TEXTO_SEMAFORO[f.semaforo]}</span></td>
+                    <td><button className="btn btn-sec btn-chico" onClick={() => setDetalle(detalle === f.empresa_id ? null : f.empresa_id)}>
+                      {detalle === f.empresa_id ? 'Ocultar detalle' : 'Ver detalle'}</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="sub-claro">Los documentos por vencer todavía cuentan como vigentes. Toca una barra para ver qué falta.</p>
+        </>
       )}
-      {filas.faena.length > 0 && (
+      {detalle !== null && (
+        <>
+          <TablaDetalle etiqueta="Departamento" filas={panel.departamentos.filter((d) => d.empresa_id === detalle)} nombre={(d) => NOMBRE_DEPTO[d.departamento!]}
+            onElegir={(d) => elegir({ texto: NOMBRE_DEPTO[d.departamento!], empresa_id: detalle, departamento: d.departamento })} />
+          <TablaDetalle etiqueta="Carpeta" filas={panel.carpetas.filter((c) => c.empresa_id === detalle)} nombre={nombreCarpeta}
+            onElegir={(c) => elegir({ texto: nombreCarpeta(c), empresa_id: detalle, departamento: c.departamento, carpeta: c.carpeta })} />
+        </>
+      )}
+      {panel.faenas.length > 0 && (
         <>
           <h2>Avance de faenas (tareas programadas cumplidas)</h2>
           <div className="tabla-scroll">
             <table>
-              <thead><tr><th>Faena</th><th>Cumplidas</th><th>Programadas</th><th>%</th><th>Días restantes</th></tr></thead>
+              <thead><tr><th>Faena</th><th>Cumplidas</th><th>Programadas</th><th>%</th><th>Días restantes</th><th>Documentos vigentes</th><th>Avance documental</th></tr></thead>
               <tbody>
-                {filas.faena.map((f) => (
+                {panel.faenas.map((f) => (
                   <tr key={f.id} className={f.alerta_termino ? 'fila-alerta' : ''}>
                     <td>{f.nombre}</td><td>{f.vigentes}</td><td>{f.requeridos}</td><td>{f.porcentaje}%</td>
                     <td>{f.dias_restantes ?? '—'}{f.alerta_termino ? ' · ¡faltan 3 días o menos!' : ''}</td>
+                    <td>{f.documentos.vigentes} de {f.documentos.requeridos} ({f.documentos.porcentaje}%)</td>
+                    <td><Barra r={f.documentos} de={f.nombre} onElegir={() => elegir({ texto: f.nombre, servicio_id: f.id })} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -93,62 +155,35 @@ function CumplimientoServidor() {
           </div>
         </>
       )}
-    </>
-  )
-}
 
-/** RF_11: dashboard de cumplimiento con semáforo y tareas pendientes. */
-export function Dashboard() {
-  const api = useApi()
-  const usuario = useUsuario()
-  const cargar = useCallback(
-    () => Promise.all([api.listarEmpresas(usuario), api.listarDocumentos(usuario)]),
-    [api, usuario],
-  )
-  const { datos, error, cargando } = useCarga(cargar)
-
-  if (cargando) return <p>Cargando…</p>
-  if (error) return <p className="error">{error}</p>
-  const [empresas, documentos] = datos!
-
-  const pendientes = documentos
-    .filter((d) => d.obligatorio && estadoDocumento(d) !== 'VIGENTE')
-    .sort((a, b) => (a.fecha_vencimiento ?? '').localeCompare(b.fecha_vencimiento ?? ''))
-  const nombreEmpresa = (id: number) => empresas.find((e) => e.id === id)?.nombre ?? '—'
-
-  return (
-    <section>
-      <h1>Cumplimiento documental</h1>
-      <div className="grilla">
-        {empresas.filter((e) => e.activo).map((e, i) => (
-          <Indicador key={e.id} i={i} titulo={e.nombre} r={resumirCumplimiento(documentos.filter((d) => d.empresa_id === e.id))} />
-        ))}
-      </div>
-
-      <CumplimientoServidor />
-
-      <h2>Pendientes ({pendientes.length})</h2>
+      <h2 id="pendientes">Pendientes ({total})</h2>
+      {filtro && (
+        <p className="sub-claro">Solo {filtro.texto} · <button type="button" className="btn-texto" onClick={() => setFiltro(null)}>Ver todos</button></p>
+      )}
       {pendientes.length === 0 ? (
         <p>No hay documentos pendientes.</p>
       ) : (
         <div className="tabla-scroll">
           <table>
             <thead>
-              <tr><th>Documento</th><th>Trabajador</th>{usuario.rol === 'SUPER_ADMIN' && <th>Empresa</th>}<th>Vence</th><th>Estado</th></tr>
+              <tr><th>Documento</th><th>Trabajador</th>{varias && <th>Empresa</th>}<th>Vence</th><th>Estado</th></tr>
             </thead>
             <tbody>
               {pendientes.map((d, i) => (
-                <tr key={d.id} className="fila-entra" style={{ '--i': i } as CSSProperties}>
+                <tr key={d.clave + d.empresa_id} className="fila-entra" style={{ '--i': Math.min(i, 20) } as CSSProperties}>
                   <td>{d.nombre}</td>
-                  <td>{d.trabajador}</td>
-                  {usuario.rol === 'SUPER_ADMIN' && <td>{nombreEmpresa(d.empresa_id)}</td>}
+                  <td>{d.trabajador || '—'}</td>
+                  {varias && <td>{nombreEmpresa(d.empresa_id)}</td>}
                   <td>{d.fecha_vencimiento ?? '—'}</td>
-                  <td><EstadoBadge estado={estadoDocumento(d)} /></td>
+                  <td><EstadoBadge estado={d.estado} /></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+      )}
+      {panel.total_pendientes > panel.pendientes.length && (
+        <p className="sub-claro">Se muestran los {panel.pendientes.length} más urgentes de {panel.total_pendientes}.</p>
       )}
     </section>
   )

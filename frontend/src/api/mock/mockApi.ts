@@ -1,8 +1,8 @@
 import type { ApiService } from '../types'
 import { ApiError, datosDeFormato } from '../types'
 import type {
-  Alerta, Campo, Carpeta, Documento, Empresa, EmpresaInput, EntradaBitacora, EventoCalendario, Formato, Registro, Requisito, TareaProgramada, Usuario,
-  UsuarioInput, Asignacion, CierreDiario, FilaCumplimiento, Servicio, Trabajador,
+  Alerta, Campo, Carpeta, Documento, Empresa, EmpresaInput, EntradaBitacora, EventoCalendario, Formato, Registro, RequisitoCatalogo, RequisitoInput, TareaProgramada, Usuario,
+  UsuarioInput, Asignacion, CambioEstado, CierreDiario, Servicio, Trabajador,
 } from '../../types'
 import {
   puedeAccederEmpresa, puedeCargarDocumentos, puedeGestionarCarpetas, puedeGestionarUsuarios, puedeObservar, rolesAsignables,
@@ -10,10 +10,13 @@ import {
 import { MAX_ARCHIVOS_LOTE, validarArchivo } from '../../utils/archivos'
 import { formatearRut, limpiarRut, validarRut } from '../../utils/rut'
 import { agregarVersion, PATRON_CODIGO, validarConfiguracion, versionActual } from '../../utils/constructor'
+import { semaforo } from '../../utils/cumplimiento'
+import { horaActual, hoyIso } from '../../utils/formatos'
 import { validarRegistro as validarValores } from '../../utils/validacion'
 import {
   CLAVE_DEMO, CLAVE_INICIAL, documentosIniciales, empresasIniciales, serviciosIniciales, trabajadoresIniciales, usuariosIniciales,
 } from './data'
+import { calcular, cumple, estadoYVence, panel, requisitosConEstado, sumarDias, vigenciaDe, type DatosCalculo } from './cumplimiento'
 import { carpetasIniciales, formatosIniciales } from './formatos'
 
 /** Implementación en memoria del contrato de la API, para pruebas sin backend. */
@@ -85,12 +88,6 @@ export function crearMockApi(retardoMs = 250): ApiService {
   const cumplida = (t: TareaProgramada, dia: string) => registros.some((r) => r.formato_id === t.formato_id
     && r.servicio_id === t.servicio_id && r.estado !== 'RECHAZADO' && diaDe(r) === dia)
   const usuarioActual = () => usuarios.find((u) => u.id === sesionActual) ?? usuarios[0]
-  const hoyIso = () => new Date().toISOString().slice(0, 10)
-  const sumarDias = (iso: string, n: number) => {
-    const d = new Date(iso + 'T12:00:00Z')
-    d.setUTCDate(d.getUTCDate() + n)
-    return d.toISOString().slice(0, 10)
-  }
   const lunes = (() => { const d = new Date(); const dia = (d.getDay() + 6) % 7; return sumarDias(d.toISOString().slice(0, 10), -dia) })()
   const empresaDeServicio = (id: number) => servicios.find((s) => s.id === id)?.empresa_id ?? -1
   const ocurreEl = (t: TareaProgramada, dia: string) => {
@@ -99,18 +96,51 @@ export function crearMockApi(retardoMs = 250): ApiService {
     if (t.frecuencia === 'SEMANAL') return new Date(dia + 'T12:00:00Z').getUTCDay() === new Date(t.fecha_inicio + 'T12:00:00Z').getUTCDay()
     return true
   }
-  const requisitos: Omit<Requisito, 'estado' | 'documento_id' | 'fecha_vencimiento'>[] = [
+  const requisitos: RequisitoCatalogo[] = [
     ['Certificado F30 de antecedentes laborales', 'F30'], ['Póliza de seguro de accidentes (Ley 16.744)', 'Seguro'],
     ['Reglamento interno de orden, higiene y seguridad', 'RIOHS'],
-  ].map(([nombre, tipo], i) => ({ id: i + 1, empresa_id: 1, mandante: 'Minera Andina Demo', nombre, tipo_documento: tipo, dias_aviso: 30, activo: true }))
-  function conEstado(r: Omit<Requisito, 'estado' | 'documento_id' | 'fecha_vencimiento'>): Requisito {
-    const docs = documentos.filter((d) => d.empresa_id === r.empresa_id && (d.tipo ?? '').toLowerCase() === r.tipo_documento.toLowerCase())
-    const d = docs.sort((a, b) => (b.fecha_vencimiento ?? '9999').localeCompare(a.fecha_vencimiento ?? '9999'))[0]
-    const hoy = hoyIso()
-    const estado = !d ? 'FALTA' : !d.fecha_vencimiento ? 'VIGENTE' : d.fecha_vencimiento < hoy ? 'VENCIDO'
-      : d.fecha_vencimiento <= sumarDias(hoy, r.dias_aviso) ? 'POR_VENCER' : 'VIGENTE'
-    return { ...r, estado, documento_id: d?.id ?? null, fecha_vencimiento: d?.fecha_vencimiento ?? null }
+  ].map(([nombre, tipo], i) => ({ id: i + 1, empresa_id: 1, mandante: 'Minera Andina Demo', nombre, tipo_documento: tipo, departamento: 'ADM' as const,
+    alcance: 'EMPRESA' as const, obligatorio: true, vigencia_dias: null, dias_aviso: 30, activo: true }))
+  /** Lo que `u` puede ver, para el cálculo único de cumplimiento. */
+  const datosDe = (u: Usuario): DatosCalculo => ({
+    hoy: hoyIso(), empresas: empresas.filter((e) => puedeAccederEmpresa(u, e.id)).map((e) => e.id), requisitos, servicios,
+    documentos: documentos.filter((d) => documentoVisible(u, d)),
+    trabajadores: trabajadores.filter((t) => (u.rol === 'TRABAJADOR' ? fichasDe(u).includes(t.id) : faenaVisible(u, t.servicio_id))),
+    revision: (id) => registros.find((r) => documentoDe.get(r.id) === id)?.estado,
+  })
+  const documentoVisible = (u: Usuario, d: Documento) => puedeAccederEmpresa(u, d.empresa_id) && (u.rol === 'TRABAJADOR'
+    ? !!d.trabajadores?.some((t) => fichasDe(u).includes(t.id))
+    : !limitado(u) || (d.servicio_id ? faenaVisible(u, d.servicio_id) : !d.trabajadores?.length
+      || d.trabajadores.some((x) => trabajadores.some((t) => t.id === x.id && faenaVisible(u, t.servicio_id)))))
+  const cambios: (CambioEstado & { clave: string; requisito_id: number | null; empresa_id: number; documento_id: number | null })[] = []
+  /** RF_07 CA9: anota los estados que cambiaron con la última acción. */
+  function anotarCambios() {
+    const todos: Usuario = { ...usuarios[0], rol: 'SUPER_ADMIN', empresa_id: null }
+    for (const i of calcular(datosDe(todos)).exigidos) {
+      const previo = cambios.findLast((c) => c.clave === i.clave)
+      if (previo?.nuevo === i.estado && previo.documento_id === i.documento_id) continue
+      cambios.push({ id: cambios.length + 1, fecha: new Date().toISOString(), clave: i.clave, requisito_id: i.requisito_id, empresa_id: i.empresa_id,
+        trabajador: i.trabajador_id ? i.trabajador : null, documento_id: i.documento_id, documento: documentos.find((d) => d.id === i.documento_id)?.nombre ?? null,
+        anterior: previo?.nuevo ?? null, nuevo: i.estado, responsable: usuarios.find((u) => u.id === sesionActual)?.nombre ?? 'Proceso automático' })
+    }
   }
+  function validarRequisito(u: Usuario, d: RequisitoInput, id?: number) {
+    if (u.rol !== 'SUPER_ADMIN' && u.rol !== 'ADMIN_CLIENTE') throw new ApiError('Tu rol no puede definir requisitos', 403)
+    if (d.base_legal && u.rol !== 'SUPER_ADMIN') throw new ApiError('Solo Santi Consultores define la base legal común', 403)
+    if (!d.base_legal && !puedeAccederEmpresa(u, d.empresa_id)) throw new ApiError('No tienes acceso a esa empresa', 403)
+    const datos = { ...d, empresa_id: d.base_legal ? null : d.empresa_id, mandante: d.base_legal ? '' : d.mandante.trim(), nombre: d.nombre.trim(), tipo_documento: d.tipo_documento.trim() }
+    if (!datos.nombre || !datos.tipo_documento || (!d.base_legal && !datos.mandante)) {
+      throw new ApiError(d.base_legal ? 'Indica el nombre y el tipo de documento' : 'Indica mandante, nombre y tipo de documento', 400)
+    }
+    if (!(d.dias_aviso >= 1 && d.dias_aviso <= 365)) throw new ApiError('Los días de aviso deben estar entre 1 y 365', 400)
+    if (d.vigencia_dias !== null && !(d.vigencia_dias >= 1 && d.vigencia_dias <= 3650)) throw new ApiError('La vigencia debe estar entre 1 y 3650 días', 400)
+    const previo = requisitos.find((r) => r.id !== id && r.empresa_id === datos.empresa_id && r.mandante.toLowerCase() === datos.mandante.toLowerCase()
+      && r.tipo_documento.toLowerCase() === datos.tipo_documento.toLowerCase())
+    if (previo && (previo.activo || id)) throw new ApiError('Ese mandante ya exige ese tipo de documento', 400)
+    const { base_legal: _, ...resto } = datos
+    return { resto, previo }
+  }
+  const conEstado = (u: Usuario, id: number) => requisitosConEstado(datosDe(u)).find((r) => r.id === id)!
   const bitacora: EntradaBitacora[] = []
   function auditar(accion: string, objeto: string, detalle: string, empresaId: number | null) {
     const u = usuarios.find((x) => x.id === sesionActual)
@@ -325,15 +355,14 @@ export function crearMockApi(retardoMs = 250): ApiService {
     },
 
     async listarDocumentos(usuario, empresaId) {
-      const visibles = documentos.filter((d) => puedeAccederEmpresa(usuario, d.empresa_id))
-      // El trabajador ve solo sus propios documentos (pauta, sección 4).
+      const x = datosDe(usuario)
+      // El trabajador ve solo sus propios documentos (pauta, sección 4), con su nombre.
       const fichas = fichasDe(usuario)
-      const deFaena = (d: Documento) => (d.servicio_id ? faenaVisible(usuario, d.servicio_id) : !d.trabajadores?.length
-        || d.trabajadores.some((x) => trabajadores.some((t) => t.id === x.id && faenaVisible(usuario, t.servicio_id))))
-      const propios = usuario.rol === 'TRABAJADOR'
-        ? visibles.filter((d) => d.trabajadores?.some((t) => fichas.includes(t.id))).map((d) => ({
-          ...d, trabajador: usuario.nombre, trabajadores: d.trabajadores!.filter((t) => fichas.includes(t.id)) }))
-        : limitado(usuario) ? visibles.filter(deFaena) : visibles
+      const propios = x.documentos.map((d) => {
+        const [estado, fecha_vencimiento] = estadoYVence(d, x, vigenciaDe(d, x))
+        return { ...d, estado, fecha_vencimiento, ...(usuario.rol === 'TRABAJADOR'
+          ? { trabajador: usuario.nombre, trabajadores: d.trabajadores!.filter((t) => fichas.includes(t.id)) } : {}) }
+      })
       return esperar(empresaId ? propios.filter((d) => d.empresa_id === empresaId) : propios)
     },
 
@@ -345,9 +374,10 @@ export function crearMockApi(retardoMs = 250): ApiService {
       if (!datos.archivos.length) throw new ApiError('Adjunta el documento escaneado', 400)
       const doc: Documento = {
         ...datos, ...vinculosDocumento(usuario, datos.empresa_id, datos), id: Math.max(0, ...documentos.map((d) => d.id)) + 1, nombre: datos.nombre.trim(),
-        fecha_carga: new Date().toISOString().slice(0, 10), origen: 'ESCANEO', observaciones: [],
+        fecha_carga: new Date().toISOString().slice(0, 10), origen: 'ESCANEO', observaciones: [], tipo: datos.tipo?.trim() || 'Escaneo',
       }
       documentos.push(doc)
+      anotarCambios()
       return esperar(doc)
     },
 
@@ -355,7 +385,10 @@ export function crearMockApi(retardoMs = 250): ApiService {
       if (usuario.rol !== 'SUPER_ADMIN' && usuario.rol !== 'ADMIN_CLIENTE') throw new ApiError('Tu rol no puede asignar documentos', 403)
       const doc = documentos.find((d) => d.id === documentoId)
       if (!doc || !puedeAccederEmpresa(usuario, doc.empresa_id)) throw new ApiError('Documento no encontrado', 404)
-      return esperar(Object.assign(doc, vinculosDocumento(usuario, doc.empresa_id, datos)))
+      if (datos.tipo !== undefined && !datos.tipo.trim()) throw new ApiError('Indica el tipo de documento', 400)
+      Object.assign(doc, datos.trabajadores_ids ? vinculosDocumento(usuario, doc.empresa_id, datos) : {}, datos.tipo ? { tipo: datos.tipo.trim() } : {})
+      anotarCambios()
+      return esperar(doc)
     },
 
     async cargarDocumentosMasivo(usuario, datos, archivos) {
@@ -382,6 +415,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
         guardados.push(doc)
       }
       if (!guardados.length) throw new ApiError(`Ningún archivo es válido: ${rechazados[0].motivo}`, 400)
+      anotarCambios()
       return esperar({ recibidos: archivos.length, guardados, rechazados })
     },
 
@@ -498,40 +532,64 @@ export function crearMockApi(retardoMs = 250): ApiService {
 
     // RF_07: requisitos por mandante y alertas
     async listarRequisitos() {
-      const u = usuarioActual()
-      return esperar(requisitos.filter((r) => r.activo && puedeAccederEmpresa(u, r.empresa_id)).map(conEstado))
+      return esperar(requisitosConEstado(datosDe(usuarioActual())))
     },
     async crearRequisito(datos) {
       const u = usuarioActual()
-      if (u.rol !== 'SUPER_ADMIN' && u.rol !== 'ADMIN_CLIENTE') throw new ApiError('Tu rol no puede definir requisitos', 403)
-      if (!puedeAccederEmpresa(u, datos.empresa_id)) throw new ApiError('No tienes acceso a esa empresa', 403)
-      if (!datos.mandante.trim() || !datos.nombre.trim() || !datos.tipo_documento.trim()) throw new ApiError('Indica mandante, nombre y tipo de documento', 400)
-      if (!(datos.dias_aviso >= 1 && datos.dias_aviso <= 365)) throw new ApiError('Los días de aviso deben estar entre 1 y 365', 400)
-      const r = { ...datos, id: Math.max(0, ...requisitos.map((x) => x.id)) + 1, activo: true }
-      requisitos.push(r)
-      auditar('CREAR', 'requisito', r.nombre, r.empresa_id)
-      return esperar(conEstado(r))
+      const { resto, previo } = validarRequisito(u, datos)
+      const r = { ...resto, id: previo?.id ?? Math.max(0, ...requisitos.map((x) => x.id)) + 1, activo: true }
+      if (previo) Object.assign(previo, r)
+      else requisitos.push(r)
+      auditar(previo ? 'REACTIVAR' : 'CREAR', 'requisito', r.nombre, r.empresa_id)
+      anotarCambios()
+      return esperar(conEstado(u, r.id))
+    },
+    async actualizarRequisito(id, datos) {
+      const u = usuarioActual()
+      const r = requisitos.find((x) => x.id === id && x.activo)
+      if (!r) throw new ApiError('Requisito no encontrado', 404)
+      Object.assign(r, validarRequisito(u, { ...datos, base_legal: r.empresa_id === null, empresa_id: r.empresa_id ?? 0 }, id).resto)
+      auditar('EDITAR', 'requisito', r.nombre, r.empresa_id)
+      anotarCambios()
+      return esperar(conEstado(u, id))
+    },
+    async historialRequisito(id, empresaId) {
+      return esperar(cambios.filter((c) => c.requisito_id === id && c.empresa_id === empresaId).reverse())
+    },
+    async requisitosTrabajadores() {
+      const x = datosDe(usuarioActual())
+      const { items } = calcular(x)
+      return esperar(x.trabajadores.map((t) => {
+        const suyos = items.filter((i) => i.requisito_id && i.trabajador_id === t.id)
+        const exigidos = suyos.filter((i) => i.obligatorio)
+        return { ...t, documentos: suyos, total: exigidos.length, al_dia: exigidos.filter((i) => cumple(i.estado)).length }
+      }))
     },
     async desactivarRequisito(id) {
       const r = requisitos.find((x) => x.id === id)
       if (!r) throw new ApiError('Requisito no encontrado', 404)
+      if (r.empresa_id === null && usuarioActual().rol !== 'SUPER_ADMIN') throw new ApiError('Solo Santi Consultores define la base legal común', 403)
       r.activo = false
       auditar('DESACTIVAR', 'requisito', r.nombre, r.empresa_id)
       return esperar(undefined)
     },
     async listarAlertas() {
-      const u = usuarioActual()
-      const hoy = hoyIso()
-      const limite = sumarDias(hoy, 30)
+      const x = datosDe(usuarioActual())
+      const { exigidos, superados } = calcular(x)
       const alertas: Alerta[] = []
-      for (const d of documentos) {
-        if (!puedeAccederEmpresa(u, d.empresa_id) || !d.fecha_vencimiento || d.fecha_vencimiento > limite) continue
-        const vencido = d.fecha_vencimiento < hoy
-        alertas.push({ tipo: vencido ? 'VENCIDO' : 'POR_VENCER', empresa_id: d.empresa_id, documento_id: d.id, titulo: d.nombre,
-          fecha: d.fecha_vencimiento, detalle: vencido ? 'Documento vencido' : 'Documento por vencer' })
+      for (const d of x.documentos) {
+        const [estado, fecha] = estadoYVence(d, x, vigenciaDe(d, x))
+        if (superados.has(d.id) || (estado !== 'VENCIDO' && estado !== 'POR_VENCER')) continue
+        alertas.push({ tipo: estado, empresa_id: d.empresa_id, documento_id: d.id, titulo: d.nombre, fecha,
+          detalle: estado === 'VENCIDO' ? 'Documento vencido' : 'Documento por vencer' })
       }
-      for (const r of requisitos.filter((x) => x.activo && puedeAccederEmpresa(u, x.empresa_id)).map(conEstado)) {
-        if (r.estado === 'FALTA') alertas.push({ tipo: 'FALTA', empresa_id: r.empresa_id, documento_id: null, titulo: r.nombre, fecha: null, detalle: `Exigido por ${r.mandante}; sin documento` })
+      const faltan = exigidos.filter((i) => i.estado === 'FALTA')
+      for (const i of faltan) {
+        const iguales = faltan.filter((y) => y.requisito_id === i.requisito_id && y.empresa_id === i.empresa_id)
+        if (i.requisito_id && iguales[0] !== i) continue
+        const quien = !i.trabajador_id ? 'sin documento' : `falta el de ${iguales.length === 1 ? i.trabajador : `${iguales.length} trabajadores`}`
+        alertas.push({ tipo: 'FALTA', empresa_id: i.empresa_id, documento_id: i.documento_id, titulo: i.nombre, fecha: null,
+          detalle: i.requisito_id ? `Exigido por ${i.exigido_por}; ${quien}` : 'Documento obligatorio sin archivo' })
       }
       const orden = { NEGATIVA: 0, NO_APTO: 0, VENCIDO: 1, FALTA: 2, OBSERVACION: 3, POR_VENCER: 4 }
       return esperar(alertas.sort((a, b) => orden[a.tipo] - orden[b.tipo] || (a.fecha ?? '').localeCompare(b.fecha ?? '')))
@@ -577,7 +635,8 @@ export function crearMockApi(retardoMs = 250): ApiService {
         for (const t of tareas.filter((x) => faenaVisible(u, x.servicio_id))) {
           if (!ocurreEl(t, dia)) continue
           const hecho = cumplida(t, dia)
-          eventos.push({ ...t, tarea_id: t.id, fecha: dia, estado: hecho ? 'CUMPLIDA' : dia < hoy ? 'ATRASADA' : 'PENDIENTE' })
+          const atrasada = dia < hoy || (dia === hoy && t.hora < horaActual(new Date()))
+          eventos.push({ ...t, tarea_id: t.id, fecha: dia, estado: hecho ? 'CUMPLIDA' : atrasada ? 'ATRASADA' : 'PENDIENTE' })
         }
       }
       return esperar(eventos)
@@ -619,6 +678,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
       }
       const t: Trabajador = { ...datos, rut: formatearRut(datos.rut), empresa_id: s.empresa_id, id: Math.max(0, ...trabajadores.map((x) => x.id)) + 1 }
       trabajadores.push(t)
+      anotarCambios()
       return esperar(t)
     },
     async listarAsignaciones() {
@@ -645,22 +705,20 @@ export function crearMockApi(retardoMs = 250): ApiService {
         servicio: servicios.find((s) => s.id === r.servicio_id)?.nombre ?? null, usuario: r.automaticos.usuario,
         nomina: trabajadores.filter((t) => t.empresa_id === r.empresa_id), integro: true })
     },
-    async cumplimiento(nivel) {
+    async panelCumplimiento() {
       const u = usuarioActual()
-      const filas: FilaCumplimiento[] = []
-      const visibles = empresas.filter((e) => puedeAccederEmpresa(u, e.id))
-      for (const e of visibles) {
-        const reqs = requisitos.filter((r) => r.activo && r.empresa_id === e.id).map(conEstado)
-        const docs = documentos.filter((d) => d.empresa_id === e.id && d.obligatorio)
-        const hoy = hoyIso()
-        const items = [...reqs.map((r) => r.estado !== 'FALTA' && r.estado !== 'VENCIDO'),
-          ...docs.map((d) => !d.fecha_vencimiento || d.fecha_vencimiento >= hoy)]
-        const vig = items.filter(Boolean).length
-        const pct = items.length ? Math.round((100 * vig) / items.length) : 100
-        if (nivel === 'empresa') filas.push({ empresa_id: e.id, nombre: e.nombre, requeridos: items.length, vigentes: vig, porcentaje: pct,
-          semaforo: pct >= 90 ? 'VERDE' : pct >= 70 ? 'AMARILLO' : 'ROJO' })
-      }
-      return esperar(filas)
+      const x = datosDe(u)
+      const hoy = hoyIso()
+      return esperar(panel({ ...x, empresas: x.empresas.filter((id) => empresas.find((e) => e.id === id)?.activo) }, new Map(empresas.map((e) => [e.id, e.nombre])),
+        (documentosDe) => servicios.filter((s) => faenaVisible(u, s.id)).map((s) => {
+          let requeridos = 0, vigentes = 0
+          for (let dia = sumarDias(hoy, -30) > s.fecha_inicio ? sumarDias(hoy, -30) : s.fecha_inicio; dia <= hoy && !(s.fecha_termino && dia > s.fecha_termino); dia = sumarDias(dia, 1)) {
+            for (const t of tareas.filter((y) => y.servicio_id === s.id && ocurreEl(y, dia))) { requeridos++; if (cumplida(t, dia)) vigentes++ }
+          }
+          const porcentaje = requeridos ? Math.floor((100 * vigentes) / requeridos) : 100
+          return { id: s.id, empresa_id: s.empresa_id, nombre: s.nombre, requeridos, vigentes, porcentaje, semaforo: semaforo(porcentaje), documentos: documentosDe(s.id),
+            dias_restantes: s.fecha_termino ? Math.round((Date.parse(s.fecha_termino) - Date.parse(hoy)) / 86400000) : null, alerta_termino: false }
+        })))
     },
     async estadoCierre(servicioId, fecha) {
       const dia = fecha ?? hoyIso()

@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.4** (22-12-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.5** (22-12-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -319,6 +319,27 @@ El PDF del registro queda archivado en la carpeta y se actualiza al aprobar o re
 
 ---
 
+### 5.6 Requisitos, cumplimiento y alertas
+
+Un solo cálculo (`backend/operacion/cumplimiento.py`) alimenta el panel, los requisitos, las alertas y el aviso por correo. Se exige cada requisito obligatorio (uno por empresa o uno por trabajador) más los documentos obligatorios que no correspondan a un requisito. `EstadoRequerido`: `VIGENTE`, `POR_VENCER`, `POR_APROBAR`, `VENCIDO`, `RECHAZADO`, `FALTA`. Cumplen los dos primeros. El porcentaje se redondea hacia abajo.
+
+| Método y ruta | Descripción |
+|---|---|
+| `GET /api/requisitos/?empresa=&estado=` | Una fila por requisito y empresa, con `base_legal`, `departamento`, `alcance` (`EMPRESA` o `TRABAJADOR`), `obligatorio`, `vigencia_dias`, `dias_aviso`, `estado`, `fecha_vencimiento`, `documento_id` y `trabajadores` (`{ total, al_dia }` o `null`). `NO_APLICA`: se exige por trabajador y no hay ninguno. El trabajador recibe `403` |
+| `POST /api/requisitos/` | Crea. `base_legal: true` rige en todas las empresas y solo lo define `SUPER_ADMIN`. Repetir un tipo activo da `400`; si estaba quitado, se reactiva con los datos nuevos |
+| `PATCH` y `DELETE /api/requisitos/{id}/` | Edita (parcial) o quita. La base legal, solo `SUPER_ADMIN` |
+| `GET /api/requisitos/{id}/historial/?empresa=` | Últimos 200 cambios: `fecha`, `trabajador`, `documento`, `anterior`, `nuevo`, `responsable` (persona o "Proceso automático") |
+| `GET /api/requisitos/trabajadores/` | Documentos exigidos a cada trabajador según la base legal y el mandante de su faena: `total`, `al_dia`, `documentos`. El trabajador recibe solo los suyos |
+| `GET /api/cumplimiento/?nivel=panel` | `{ empresas, departamentos, carpetas, faenas, pendientes, total_pendientes }`. Los niveles `empresa`, `departamento`, `carpeta` y `faena` entregan una sola lista. Hasta 1000 pendientes, los más urgentes primero |
+| `GET /api/alertas/` | Los documentos reemplazados por uno vigente ya no generan alerta |
+
+- Filas documentales: `requeridos`, `vigentes` (incluye los por vencer), `por_vencer`, `vencidos`, `faltantes` (incluye por aprobar y rechazados), `porcentaje`, `semaforo`. `carpeta: null` reúne lo que aún no tiene documento.
+- En las faenas, `requeridos` y `vigentes` son tareas programadas; el cumplimiento documental va en `documentos`.
+- `Documento` incluye `estado`. `POST /api/documentos/` y `PATCH /api/documentos/{id}/` aceptan `tipo`.
+- Calendario: una tarea de hoy pasa a `ATRASADA` al cumplirse su hora.
+
+---
+
 ## 6. Cómo verificar que se cumple
 
 1. **Frontend:** `cd frontend && npm test` · `src/api/httpApi.test.ts` comprueba rutas, métodos, traducción de campos, renovación de token y errores.
@@ -332,6 +353,7 @@ El PDF del registro queda archivado en la carpeta y se actualiza al aprobar o re
 | 1.0 | 15-11-2026 | Primera versión: autenticación, clientes, nómina, carpetas, documentos, formatos con versiones y registros con validación. |
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
+| 2.5 | 22-12-2026 | Sección 5.6: un solo cálculo de cumplimiento, `nivel=panel` y `nivel=carpeta`; requisitos con base legal, alcance, vigencia, edición, reactivación, historial y lista por trabajador; `estado` y `tipo` en documentos; tareas de hoy atrasadas según su hora. |
 | 2.4 | 22-12-2026 | Registros: listas sin `valores`, con `desde` y `pagina`; `corrige`, `correccion`, `fecha_jornada` y `validado_por`; `errores` por campo; reglas de firma, fotos, listas y adjuntos; adjuntos con contenido; `integro` puede ser `null`. Documentos: un archivo por escaneo; `409` al descargar un archivo que no coincide con su huella. |
 | 2.3 | 22-12-2026 | Documentos con `servicio_id`, `trabajadores` y `por_asignar`; filtros `servicio` y `trabajador`; `PATCH /api/documentos/{id}/`; alcance por faena en toda la API; registros del trabajador limitados a su parte; las rutas `/api/empresas/{id}/departamentos/…` aplican las mismas reglas y auditoría. |
 | 2.2 | 22-12-2026 | `cambiar-clave` devuelve tokens nuevos en vez de `204`; clave inicial exigida en toda la API; `clave_local` en `/auth/yo/`; `POST /api/registros/` responde `409` si `usuario_id` es de otra cuenta; bloqueo por persona y límite de fallos por dirección. |

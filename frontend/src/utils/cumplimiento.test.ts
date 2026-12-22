@@ -1,5 +1,5 @@
 import type { Documento } from '../types'
-import { estadoDocumento, resumirCumplimiento, semaforo } from './cumplimiento'
+import { estadoDocumento, semaforo } from './cumplimiento'
 
 const HOY = new Date(2026, 10, 15) // 15-11-2026
 
@@ -11,8 +11,11 @@ function doc(parcial: Partial<Documento>): Documento {
 }
 
 describe('estadoDocumento (RF_07)', () => {
-  it('sin carga es FALTANTE', () => {
-    expect(estadoDocumento(doc({ fecha_carga: null }), HOY)).toBe('FALTANTE')
+  it('usa el estado que informa el servidor', () => {
+    expect(estadoDocumento(doc({ estado: 'POR_APROBAR' }), HOY)).toBe('POR_APROBAR')
+  })
+  it('sin carga es FALTA', () => {
+    expect(estadoDocumento(doc({ fecha_carga: null }), HOY)).toBe('FALTA')
   })
   it('sin vencimiento es VIGENTE', () => {
     expect(estadoDocumento(doc({}), HOY)).toBe('VIGENTE')
@@ -29,25 +32,7 @@ describe('estadoDocumento (RF_07)', () => {
   })
 })
 
-describe('resumirCumplimiento (RF_11)', () => {
-  it('sin documentos obligatorios queda en 100 % y verde', () => {
-    const r = resumirCumplimiento([doc({ obligatorio: false, fecha_carga: null })], HOY)
-    expect(r).toMatchObject({ total: 0, porcentaje: 100, semaforo: 'VERDE' })
-  })
-
-  it('cuenta cada estado y calcula el porcentaje', () => {
-    const r = resumirCumplimiento(
-      [
-        doc({}),
-        doc({ fecha_vencimiento: '2026-11-20' }),
-        doc({ fecha_vencimiento: '2026-11-01' }),
-        doc({ fecha_carga: null }),
-      ],
-      HOY,
-    )
-    expect(r).toEqual({ total: 4, vigentes: 1, porVencer: 1, vencidos: 1, faltantes: 1, porcentaje: 50, semaforo: 'ROJO' })
-  })
-
+describe('semáforo (RF_11)', () => {
   it('aplica los umbrales del semáforo', () => {
     expect(semaforo(90)).toBe('VERDE')
     expect(semaforo(89)).toBe('AMARILLO')

@@ -4,7 +4,7 @@ import type {
   Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, Formato, Registro, ResumenCarga, Rol, Servicio, Sesion,
   Trabajador, Usuario, UsuarioInput,
   Alerta, EntradaBitacora, EventoCalendario, Requisito, TareaProgramada,
-  Asignacion, CierreDiario, EstadoCierre, FilaCumplimiento, PaginaRegistros, RegistroDetalle, RegistroResumen,
+  Asignacion, CambioEstado, CierreDiario, EstadoCierre, PanelCumplimiento, RequisitosTrabajador, PaginaRegistros, RegistroDetalle, RegistroResumen,
 } from '../types'
 import { formatearRut } from '../utils/rut'
 
@@ -294,6 +294,9 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
     paginaRegistros: (_usuario, pagina) => pedir<PaginaRegistros>(`/registros/?pagina=${pagina}`),
     listarRequisitos: () => pedir<Requisito[]>('/requisitos/'),
     crearRequisito: (datos) => post<Requisito>('/requisitos/', datos),
+    actualizarRequisito: (id, datos) => post<Requisito>(`/requisitos/${id}/`, datos, 'PATCH'),
+    historialRequisito: (id, empresaId) => pedir<CambioEstado[]>(`/requisitos/${id}/historial/?empresa=${empresaId}`),
+    requisitosTrabajadores: () => pedir<RequisitosTrabajador[]>('/requisitos/trabajadores/'),
     desactivarRequisito: (id) => pedir<void>(`/requisitos/${id}/`, { method: 'DELETE' }),
     listarAlertas: () => pedir<Alerta[]>('/alertas/'),
     listarBitacora: () => pedir<EntradaBitacora[]>('/bitacora/'),
@@ -317,7 +320,7 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
     asignarServicio: (usuarioId, servicioId) => post<Asignacion>('/asignaciones/', { usuario_id: usuarioId, servicio_id: servicioId }),
     quitarAsignacion: (id) => pedir<void>(`/asignaciones/${id}/`, { method: 'DELETE' }),
     obtenerRegistro: (id) => pedir<RegistroDetalle>(`/registros/${id}/`),
-    cumplimiento: (nivel) => pedir<FilaCumplimiento[]>(`/cumplimiento/?nivel=${nivel}`),
+    panelCumplimiento: () => pedir<PanelCumplimiento>('/cumplimiento/?nivel=panel'),
     estadoCierre: (servicioId, fecha) => pedir<EstadoCierre>(`/cierres/?servicio=${servicioId}${fecha ? `&fecha=${fecha}` : ''}`),
     cerrarDia: (servicioId, estado, observaciones, fecha) =>
       post<CierreDiario>('/cierres/', { servicio_id: servicioId, estado, observaciones, ...(fecha ? { fecha } : {}) }),

@@ -1,6 +1,7 @@
 import { useCallback, useState, type FormEvent } from 'react'
 import { useApi } from '../api/ApiContext'
 import { useUsuario } from '../auth/AuthContext'
+import { ExigidosTrabajador } from '../components/ExigidosTrabajador'
 import { useCarga } from '../hooks/useCarga'
 import type { ServicioInput } from '../types'
 
@@ -10,13 +11,14 @@ export function Faenas() {
   const usuario = useUsuario()
   const cargar = useCallback(() => Promise.all([
     api.listarServicios(usuario), api.listarTrabajadores(usuario), api.listarUsuarios(usuario), api.listarAsignaciones(),
-    api.listarEmpresas(usuario),
+    api.listarEmpresas(usuario), api.requisitosTrabajadores(),
   ]), [api, usuario])
   const { datos, error, cargando, recargar } = useCarga(cargar)
   const vacia: ServicioInput = { empresa_id: usuario.empresa_id ?? 0, nombre: '', mandante: '', lugar: '', fecha_inicio: '', fecha_termino: null }
   const [faena, setFaena] = useState<ServicioInput>(vacia)
   const [trab, setTrab] = useState({ servicio_id: 0, nombre: '', rut: '', cargo: '' })
   const [asig, setAsig] = useState({ usuario_id: 0, servicio_id: 0 })
+  const [abierto, setAbierto] = useState<number | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
   const [errorAccion, setErrorAccion] = useState<string | null>(null)
 
@@ -34,7 +36,7 @@ export function Faenas() {
 
   if (cargando) return <p className="cargando">Cargando…</p>
   if (error) return <p className="error">{error}</p>
-  const [servicios, nomina, usuarios, asignaciones, empresas] = datos!
+  const [servicios, nomina, usuarios, asignaciones, empresas, exigidos] = datos!
   const sinFaena = usuarios.filter((u) => u.rol === 'SUPERVISOR' && u.activo !== false && !asignaciones.some((a) => a.usuario_id === u.id))
   const personal = usuarios.filter((u) => u.rol === 'SUPERVISOR' || u.rol === 'PREVENCIONISTA')
 
@@ -73,6 +75,21 @@ export function Faenas() {
       </form>
 
       <h2>Nómina</h2>
+      {exigidos.length > 0 && (
+        <div className="tabla-scroll">
+          <table aria-label="Nómina">
+            <thead><tr><th>Trabajador</th><th>RUT</th><th>Faena</th><th>Documentos al día</th><th></th></tr></thead>
+            <tbody>
+              {exigidos.map((t) => (
+                <tr key={t.id}><td>{t.nombre}</td><td>{t.rut}</td><td>{servicios.find((s) => s.id === t.servicio_id)?.nombre ?? '—'}</td><td>{t.al_dia} de {t.total}</td>
+                  <td><button className="btn btn-sec btn-chico" onClick={() => setAbierto(abierto === t.id ? null : t.id)} aria-label={`Ver documentos de ${t.nombre}`}>
+                    {abierto === t.id ? 'Ocultar documentos' : 'Ver documentos'}</button></td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {exigidos.filter((t) => t.id === abierto).map((t) => <ExigidosTrabajador key={t.id} ficha={t} />)}
       <form className="tarjeta formulario-linea" onSubmit={(e: FormEvent) => { e.preventDefault(); accion(() => api.crearTrabajador(trab).then(() => setTrab({ ...trab, nombre: '', rut: '', cargo: '' })), 'Trabajador agregado') }}>
         <label>Faena<select value={trab.servicio_id} onChange={(e) => setTrab({ ...trab, servicio_id: Number(e.target.value) })}>
           <option value={0}>Selecciona…</option>{servicios.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}

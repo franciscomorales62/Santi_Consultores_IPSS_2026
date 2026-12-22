@@ -142,6 +142,8 @@ from operacion import api_ea3 as ea3
 
 urlpatterns += [
     ruta_empresa('api/requisitos/', ea3.RequisitosView.as_view(), name='requisitos'),
+    ruta_empresa('api/requisitos/trabajadores/', ea3.RequisitosTrabajadoresView.as_view(), name='requisitos-trabajadores'),
+    ruta_empresa('api/requisitos/<int:pk>/historial/', ea3.HistorialRequisitoView.as_view(), name='requisito-historial'),
     ruta_empresa('api/requisitos/<int:pk>/', ea3.RequisitoDetalleView.as_view(), name='requisito'),
     ruta_empresa('api/alertas/', ea3.AlertasView.as_view(), name='alertas'),
     ruta_empresa('api/bitacora/', ea3.BitacoraView.as_view(), name='bitacora'),

@@ -1,7 +1,8 @@
 // Utilidades de presentación y de agenda de los formatos.
-import type { Captura, EstadoFormato, EstadoRegistro, Formato, Frecuencia, RegistroResumen } from '../types'
+import type { Captura, EstadoFormato, EstadoRegistro, EventoCalendario, Formato, Frecuencia, FrecuenciaTarea, RegistroResumen, Usuario } from '../types'
 
-export const NOMBRE_FRECUENCIA: Record<Frecuencia, string> = {
+export const NOMBRE_FRECUENCIA: Record<Frecuencia | FrecuenciaTarea, string> = {
+  UNICA: 'Única vez',
   DIARIA: 'Diaria',
   SEMANAL: 'Semanal',
   MENSUAL: 'Mensual',
@@ -40,44 +41,44 @@ export function horaActual(fecha = new Date()): string {
 export type EstadoTarea = 'HECHA' | 'PENDIENTE' | 'ATRASADA' | 'A_DEMANDA'
 
 export interface Tarea {
+  clave: string
   formato: Formato
   estado: EstadoTarea
   registrosHoy: number
+  /** Solo en las tareas programadas en el calendario. */
+  programada?: EventoCalendario
 }
 
 /**
- * Tareas del día del supervisor: los formatos publicados.
- * Los diarios son pendientes hasta que haya un registro hoy; si pasó la hora límite, atrasados.
- * Un registro rechazado no cuenta: la tarea vuelve a quedar pendiente (B-08).
- * Los de otras frecuencias quedan disponibles "a demanda".
+ * Tareas del día (RF_11 CA5, B-18): las que el calendario programa hoy para el rol, con el estado que ahí figura,
+ * y el resto de los formatos publicados, disponibles "a demanda" o ya hechos por el usuario.
  */
-export function tareasDelDia(formatos: Formato[], registros: RegistroResumen[], usuarioId: number, ahora = new Date()): Tarea[] {
+export function tareasDelDia(formatos: Formato[], eventos: EventoCalendario[], registros: RegistroResumen[], usuario: Pick<Usuario, 'id' | 'rol'>, ahora = new Date()): Tarea[] {
   const hoy = hoyIso(ahora)
-  const hora = horaActual(ahora)
-  return formatos
-    .filter((f) => f.estado === 'PUBLICADO')
-    .map((formato) => {
-      const registrosHoy = registros.filter(
-        (r) => r.formato_id === formato.id && r.usuario_id === usuarioId && r.estado !== 'RECHAZADO'
-          && (r.fecha_jornada ?? r.automaticos.fecha) === hoy,
-      ).length
-      let estado: EstadoTarea = 'A_DEMANDA'
-      if (formato.frecuencia === 'DIARIA') {
-        if (registrosHoy > 0) estado = 'HECHA'
-        else estado = formato.hora_limite && hora > formato.hora_limite ? 'ATRASADA' : 'PENDIENTE'
-      } else if (registrosHoy > 0) estado = 'HECHA'
-      return { formato, estado, registrosHoy }
-    })
-    .sort((a, b) => orden(a.estado) - orden(b.estado))
+  const publicados = formatos.filter((f) => f.estado === 'PUBLICADO')
+  const suyos = eventos.filter((e) => e.fecha === hoy && (usuario.rol === 'PREVENCIONISTA' || usuario.rol === 'SUPERVISOR' ? e.responsable === usuario.rol : true))
+  const hechos = (f: Formato, servicio?: number) => registros.filter(
+    (r) => r.formato_id === f.id && r.estado !== 'RECHAZADO' && (r.fecha_jornada ?? r.automaticos.fecha) === hoy
+      && (servicio === undefined ? r.usuario_id === usuario.id : r.servicio_id === servicio),
+  ).length
+  const programadas = suyos.flatMap((e): Tarea[] => {
+    const formato = publicados.find((f) => f.id === e.formato_id)
+    return formato ? [{ clave: `t${e.tarea_id}`, formato, programada: e, registrosHoy: hechos(formato, e.servicio_id), estado: e.estado === 'CUMPLIDA' ? 'HECHA' : e.estado }] : []
+  })
+  const libres = publicados.filter((f) => !programadas.some((t) => t.formato.id === f.id)).map((formato): Tarea => {
+    const registrosHoy = hechos(formato)
+    return { clave: `f${formato.id}`, formato, registrosHoy, estado: registrosHoy > 0 ? 'HECHA' : 'A_DEMANDA' }
+  })
+  return [...programadas, ...libres].sort((a, b) => orden(a.estado) - orden(b.estado) || (a.programada?.hora ?? '').localeCompare(b.programada?.hora ?? ''))
 }
 
 function orden(e: EstadoTarea) {
   return { ATRASADA: 0, PENDIENTE: 1, A_DEMANDA: 2, HECHA: 3 }[e]
 }
 
-/** Porcentaje de tareas diarias cumplidas hoy. */
+/** Porcentaje de las tareas programadas para hoy que ya están hechas. */
 export function avanceDiario(tareas: Tarea[]): number {
-  const diarias = tareas.filter((t) => t.formato.frecuencia === 'DIARIA')
-  if (!diarias.length) return 100
-  return Math.round((diarias.filter((t) => t.estado === 'HECHA').length / diarias.length) * 100)
+  const programadas = tareas.filter((t) => t.programada)
+  if (!programadas.length) return 100
+  return Math.floor((programadas.filter((t) => t.estado === 'HECHA').length / programadas.length) * 100)
 }

@@ -3,7 +3,7 @@ import type {
   Campo, Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, EstadoFormato, EstadoRegistro, Formato, Registro,
   ObservacionInput, OpcionEmpresa, RegistroInput, Servicio, Sesion, Trabajador, Usuario,
   Alerta, EntradaBitacora, EventoCalendario, Requisito, RequisitoInput, TareaProgramada, TareaProgramadaInput,
-  Asignacion, EstadoCierre, CierreDiario, FilaCumplimiento, FiltrosBitacora, PaginaRegistros, RegistroDetalle, RegistroResumen, ServicioInput, TrabajadorInput,
+  Asignacion, CambioEstado, EstadoCierre, CierreDiario, PanelCumplimiento, RequisitosTrabajador, FiltrosBitacora, PaginaRegistros, RegistroDetalle, RegistroResumen, ServicioInput, TrabajadorInput,
 } from '../types'
 
 /** Datos editables de un formato (la configuración de campos va aparte, como versión). */
@@ -91,7 +91,11 @@ export interface ApiService {
   // RF_07: requisitos por mandante y alertas de vencimiento
   listarRequisitos(): Promise<Requisito[]>
   crearRequisito(datos: RequisitoInput): Promise<Requisito>
+  actualizarRequisito(id: number, datos: RequisitoInput): Promise<Requisito>
   desactivarRequisito(id: number): Promise<void>
+  historialRequisito(id: number, empresaId: number): Promise<CambioEstado[]>
+  /** Lista de documentos exigidos a cada trabajador; el trabajador recibe solo la suya. */
+  requisitosTrabajadores(): Promise<RequisitosTrabajador[]>
   listarAlertas(): Promise<Alerta[]>
   // RF_12: bitácora de auditoría (solo lectura)
   listarBitacora(): Promise<EntradaBitacora[]>
@@ -116,8 +120,8 @@ export interface ApiService {
   quitarAsignacion(id: number): Promise<void>
   /** H-10: detalle del registro (valores, firmas, fotos) para el validador. */
   obtenerRegistro(id: number): Promise<RegistroDetalle>
-  /** RF_11: cumplimiento calculado en el servidor. */
-  cumplimiento(nivel: 'empresa' | 'faena' | 'departamento'): Promise<FilaCumplimiento[]>
+  /** RF_11: todo el panel en una sola lectura, calculado en el servidor. */
+  panelCumplimiento(): Promise<PanelCumplimiento>
   /** RF_14: cierre diario de faena. */
   estadoCierre(servicioId: number, fecha?: string): Promise<EstadoCierre>
   cerrarDia(servicioId: number, estado: CierreDiario['estado'], observaciones: string, fecha?: string): Promise<CierreDiario>

@@ -4,11 +4,12 @@ import { useUsuario } from '../auth/AuthContext'
 import { NOMBRE_ROL, puedeCargarDocumentos, puedeGestionarCarpetas, puedeObservar } from '../auth/permissions'
 import { FotoInput } from '../components/campos/FotoInput'
 import { EstadoBadge } from '../components/EstadoBadge'
+import { ExigidosTrabajador } from '../components/ExigidosTrabajador'
 import { useCarga } from '../hooks/useCarga'
-import type { ArchivoCarga, Carpeta, Departamento, Documento, ResumenCarga, Servicio, Trabajador } from '../types'
+import type { ArchivoCarga, Carpeta, Departamento, Documento, EstadoRequerido, ResumenCarga, Servicio, Trabajador } from '../types'
 import { agruparDocumentos, filtrarDocumentos, NOMBRE_DEPTO, opcionesFiltro, POR_ASIGNAR, resumenTrabajadores, tiposDocumento } from '../utils/documentos'
 import { formatearTamano, MAX_ARCHIVO_BYTES, MAX_ARCHIVOS_LOTE } from '../utils/archivos'
-import { estadoDocumento } from '../utils/cumplimiento'
+import { ETIQUETA_ESTADO, estadoDocumento } from '../utils/cumplimiento'
 
 /** RF_05 CA4: faena y uno o varios trabajadores del documento. */
 function FaenaYTrabajadores({ id, faenas, nomina, faena, elegidos, onFaena, onElegidos }: {
@@ -42,14 +43,28 @@ function FaenaYTrabajadores({ id, faenas, nomina, faena, elegidos, onFaena, onEl
   )
 }
 
+const TIPOS_COMUNES = ['Contrato', 'Certificado', 'Examen', 'Capacitación', 'Registro', 'Remuneraciones', 'Plan']
+
+/** Tipo del documento: con el mismo tipo que un requisito, el documento lo cumple (B-14). */
+function TipoDocumento({ id, tipos, valor, onCambio }: { id: string; tipos: string[]; valor: string; onCambio(t: string): void }) {
+  return (
+    <div className="campo">
+      <label htmlFor={id}>Tipo de documento</label>
+      <input id={id} list={`${id}-lista`} placeholder="Contrato, Certificado, Examen…" value={valor} onChange={(e) => onCambio(e.target.value)} />
+      <datalist id={`${id}-lista`}>{[...new Set([...tipos, ...TIPOS_COMUNES])].map((t) => <option key={t} value={t} />)}</datalist>
+    </div>
+  )
+}
+
 /** Formulario para subir un documento en papel escaneado (captura E de la pauta). */
-function CargaEscaneo({ carpetas, nomina, faenas, empresaId, onListo, onCancelar }: {
-  carpetas: Carpeta[]; nomina: Trabajador[]; faenas: Servicio[]; empresaId: number; onListo(): void; onCancelar(): void
+function CargaEscaneo({ carpetas, nomina, faenas, tipos, empresaId, onListo, onCancelar }: {
+  carpetas: Carpeta[]; nomina: Trabajador[]; faenas: Servicio[]; tipos: string[]; empresaId: number; onListo(): void; onCancelar(): void
 }) {
   const api = useApi()
   const usuario = useUsuario()
   const [carpetaId, setCarpetaId] = useState<number | ''>('')
   const [nombre, setNombre] = useState('')
+  const [tipo, setTipo] = useState('')
   const [faena, setFaena] = useState<number | ''>('')
   const [elegidos, setElegidos] = useState<number[]>([])
   const [vence, setVence] = useState('')
@@ -62,10 +77,11 @@ function CargaEscaneo({ carpetas, nomina, faenas, empresaId, onListo, onCancelar
     const carpeta = carpetas.find((c) => c.id === carpetaId)
     if (!carpeta) return setError('Elige la carpeta de destino')
     if (!nombre.trim()) return setError('Indica el nombre del documento')
+    if (!tipo.trim()) return setError('Indica el tipo de documento')
     if (!archivos.length) return setError('Escanea o adjunta el documento')
     try {
       await api.cargarDocumento(usuario, {
-        empresa_id: empresaId, nombre, departamento: carpeta.departamento, carpeta: carpeta.nombre,
+        empresa_id: empresaId, nombre, tipo, departamento: carpeta.departamento, carpeta: carpeta.nombre,
         servicio_id: faena || null, trabajadores_ids: elegidos, fecha_vencimiento: vence || null, obligatorio, archivos,
       })
       onListo()
@@ -92,6 +108,7 @@ function CargaEscaneo({ carpetas, nomina, faenas, empresaId, onListo, onCancelar
         <label htmlFor="esc-nombre">Nombre del documento</label>
         <input id="esc-nombre" placeholder="Contrato de trabajo" value={nombre} onChange={(e) => setNombre(e.target.value)} />
       </div>
+      <TipoDocumento id="esc-tipo" tipos={tipos} valor={tipo} onCambio={setTipo} />
       <FaenaYTrabajadores id="esc" faenas={faenas} nomina={nomina} faena={faena} elegidos={elegidos} onFaena={setFaena} onElegidos={setElegidos} />
       <div className="campo">
         <label htmlFor="esc-vence">Vence el (opcional)</label>
@@ -192,6 +209,36 @@ function PorAsignar({ doc, faenas, nomina, onCambio }: { doc: Documento; faenas:
   )
 }
 
+/** B-14: los documentos escaneados antes de pedir el tipo no cumplen ningún requisito hasta indicarlo. */
+function IndicarTipo({ doc, tipos, onCambio }: { doc: Documento; tipos: string[]; onCambio(): void }) {
+  const api = useApi()
+  const usuario = useUsuario()
+  const [abierta, setAbierta] = useState(false)
+  const [tipo, setTipo] = useState('')
+  const [error, setError] = useState<string | null>(null)
+
+  async function guardar() {
+    try {
+      await api.asignarDocumento(usuario, doc.id, { tipo })
+      onCambio()
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+
+  if (!abierta) return <button type="button" className="btn-texto" onClick={() => setAbierta(true)} aria-label={`Indicar tipo de ${doc.nombre}`}>Indicar tipo</button>
+  return (
+    <div className="obs-form">
+      <TipoDocumento id={`tipo-${doc.id}`} tipos={tipos} valor={tipo} onCambio={setTipo} />
+      {error && <span className="error" role="alert">{error}</span>}
+      <div className="acciones">
+        <button type="button" className="btn btn-chico" onClick={guardar}>Guardar tipo</button>
+        <button type="button" className="btn btn-sec btn-chico" onClick={() => setAbierta(false)}>Cancelar</button>
+      </div>
+    </div>
+  )
+}
+
 function leerArchivo(f: File): Promise<ArchivoCarga> {
   return new Promise((resolve, reject) => {
     const r = new FileReader()
@@ -208,8 +255,8 @@ const opcionesCarpetas = (carpetas: Carpeta[]) => (Object.keys(NOMBRE_DEPTO) as 
 ))
 
 /** RF_06: carga masiva de archivos a una carpeta, con validación por archivo y resumen del lote. */
-function CargaMasiva({ carpetas, nomina, faenas, empresaId, onListo, onCancelar }: {
-  carpetas: Carpeta[]; nomina: Trabajador[]; faenas: Servicio[]; empresaId: number; onListo(r: ResumenCarga): void; onCancelar(): void
+function CargaMasiva({ carpetas, nomina, faenas, tipos, empresaId, onListo, onCancelar }: {
+  carpetas: Carpeta[]; nomina: Trabajador[]; faenas: Servicio[]; tipos: string[]; empresaId: number; onListo(r: ResumenCarga): void; onCancelar(): void
 }) {
   const api = useApi()
   const usuario = useUsuario()
@@ -252,11 +299,7 @@ function CargaMasiva({ carpetas, nomina, faenas, empresaId, onListo, onCancelar 
           {opcionesCarpetas(carpetas)}
         </select>
       </div>
-      <div className="campo">
-        <label htmlFor="cm-tipo">Tipo de documento</label>
-        <input id="cm-tipo" list="cm-tipos" placeholder="Contrato, Certificado, Examen…" value={tipo} onChange={(e) => setTipo(e.target.value)} />
-        <datalist id="cm-tipos">{['Contrato', 'Certificado', 'Examen', 'Capacitación', 'Registro', 'Remuneraciones', 'Plan'].map((t) => <option key={t} value={t} />)}</datalist>
-      </div>
+      <TipoDocumento id="cm-tipo" tipos={tipos} valor={tipo} onCambio={setTipo} />
       <div className="campo">
         <label htmlFor="cm-vence">Vence el (opcional)</label>
         <input id="cm-vence" type="date" value={vence} onChange={(e) => setVence(e.target.value)} />
@@ -329,6 +372,8 @@ export function Documentos() {
       // B-41: la nómina solo se usa al cargar; el trabajador no tiene acceso a ella y su pantalla quedaba vacía.
       puedeCargarDocumentos(usuario.rol) ? api.listarTrabajadores(usuario) : Promise.resolve([]),
       puedeCargarDocumentos(usuario.rol) ? api.listarServicios(usuario) : Promise.resolve([]),
+      puedeCargarDocumentos(usuario.rol) ? api.listarRequisitos() : Promise.resolve([]),
+      usuario.rol === 'TRABAJADOR' ? api.requisitosTrabajadores() : Promise.resolve([]),
     ]),
     [api, usuario, empresaSel],
   )
@@ -336,6 +381,7 @@ export function Documentos() {
   const [texto, setTexto] = useState('')
   const [depto, setDepto] = useState<Departamento | ''>('')
   const [tipo, setTipo] = useState('')
+  const [estado, setEstado] = useState<EstadoRequerido | ''>('')
   const [desde, setDesde] = useState('')
   const [hasta, setHasta] = useState('')
   const [faena, setFaena] = useState<number | ''>('')
@@ -345,14 +391,15 @@ export function Documentos() {
   const [resumen, setResumen] = useState<ResumenCarga | null>(null)
 
   const docsEmpresa = useMemo(() => (datos?.[0] ?? []).filter((d) => empresaSel === '' || d.empresa_id === empresaSel), [datos, empresaSel])
-  const hayFiltro = !!(texto.trim() || tipo || desde || hasta || faena || trabajador)
+  const hayFiltro = !!(texto.trim() || tipo || estado || desde || hasta || faena || trabajador)
   const opciones = useMemo(() => opcionesFiltro(docsEmpresa), [docsEmpresa])
   const grupos = useMemo(() => {
     const filtrados = filtrarDocumentos(docsEmpresa, texto, depto, { tipo, desde, hasta, servicio: faena, trabajador })
+      .filter((d) => !estado || estadoDocumento(d) === estado)
     // Sin filtros de contenido se muestra la estructura completa, incluidas las carpetas vacías.
     const carpetas = !hayFiltro && empresaSel !== '' ? (datos?.[1] ?? []).filter((c) => !depto || c.departamento === depto) : []
     return agruparDocumentos(filtrados, carpetas)
-  }, [docsEmpresa, datos, texto, depto, tipo, desde, hasta, faena, trabajador, hayFiltro, empresaSel])
+  }, [docsEmpresa, datos, texto, depto, tipo, estado, desde, hasta, faena, trabajador, hayFiltro, empresaSel])
 
   const carpetas = datos?.[1] ?? []
   const gestiona = puedeGestionarCarpetas(usuario.rol) && empresaSel !== ''
@@ -391,7 +438,8 @@ export function Documentos() {
 
   const empresas = datos?.[2] ?? []
   const puedeCargar = puedeCargarDocumentos(usuario.rol) && empresaSel !== ''
-  const deEmpresa = (id: number) => ({ nomina: (datos?.[3] ?? []).filter((t) => t.empresa_id === id), faenas: (datos?.[4] ?? []).filter((s) => s.empresa_id === id) })
+  const deEmpresa = (id: number) => ({ nomina: (datos?.[3] ?? []).filter((t) => t.empresa_id === id), faenas: (datos?.[4] ?? []).filter((s) => s.empresa_id === id),
+    tipos: (datos?.[5] ?? []).filter((r) => r.empresa_id === id).map((r) => r.tipo_documento) })
 
   return (
     <section>
@@ -448,6 +496,10 @@ export function Documentos() {
           <option value="">Todos los tipos</option>
           {tiposDocumento(docsEmpresa).map((t) => <option key={t} value={t}>{t}</option>)}
         </select>
+        <select value={estado} onChange={(e) => setEstado(e.target.value as EstadoRequerido | '')} aria-label="Estado">
+          <option value="">Todos los estados</option>
+          {Object.entries(ETIQUETA_ESTADO).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
         {usuario.rol !== 'TRABAJADOR' && (
           <>
             <select value={faena} onChange={(e) => setFaena(e.target.value ? Number(e.target.value) : '')} aria-label="Faena">
@@ -468,6 +520,12 @@ export function Documentos() {
 
       {cargando && <p>Cargando…</p>}
       {error && <p className="error">{error}</p>}
+      {(datos?.[6] ?? []).map((t) => (
+        <div key={t.id} className="tarjeta depto">
+          <h2>Documentos que debes tener al día ({t.al_dia} de {t.total})</h2>
+          <ExigidosTrabajador ficha={t} />
+        </div>
+      ))}
       {datos && grupos.size === 0 && <p>No se encontraron documentos.</p>}
 
       {[...grupos].map(([dep, carpetasDep]) => (
@@ -517,6 +575,7 @@ export function Documentos() {
                           </span>
                         </div>
                         <Observaciones doc={d} onCambio={recargar} />
+                        {d.tipo === 'Escaneo' && puedeGestionarCarpetas(usuario.rol) && <IndicarTipo doc={d} tipos={deEmpresa(d.empresa_id).tipos} onCambio={recargar} />}
                         {d.por_asignar && puedeGestionarCarpetas(usuario.rol) && <PorAsignar doc={d} {...deEmpresa(d.empresa_id)} onCambio={recargar} />}
                       </li>
                     ))}

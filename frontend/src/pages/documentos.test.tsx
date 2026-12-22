@@ -53,6 +53,9 @@ describe('Documentos · escaneo de un documento en papel', () => {
     expect(within(form).getByRole('alert')).toHaveTextContent('nombre')
     await user.type(within(form).getByLabelText('Nombre del documento'), 'Anexo de contrato')
     await user.click(within(form).getByRole('button', { name: 'Guardar en la carpeta' }))
+    expect(within(form).getByRole('alert')).toHaveTextContent('tipo de documento')
+    await user.type(within(form).getByLabelText('Tipo de documento'), 'Contrato')
+    await user.click(within(form).getByRole('button', { name: 'Guardar en la carpeta' }))
     expect(within(form).getByRole('alert')).toHaveTextContent('Escanea')
 
     await user.selectOptions(within(form).getByLabelText('Trabajador (opcional)'), '3')
@@ -153,7 +156,7 @@ describe('Documentos · RF_06 carga masiva', () => {
     const resumen = await screen.findByRole('status', { name: 'Resumen de la carga' })
     expect(resumen).toHaveTextContent('2 de 3 archivo(s) guardado(s)')
     expect(resumen).toHaveTextContent('trucho.pdf: El contenido no corresponde a un archivo .pdf')
-    const descarga = screen.getByRole('link', { name: 'Descargar cert-afp' })
+    const descarga = await screen.findByRole('link', { name: 'Descargar cert-afp' })
     expect(descarga).toHaveAttribute('download', 'cert-afp.pdf')
     expect(descarga.getAttribute('href')).toMatch(/^data:application\/pdf;base64,/)
   })

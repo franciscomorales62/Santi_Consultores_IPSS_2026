@@ -263,18 +263,65 @@ export interface RegistroDetalle extends Registro {
   integro: boolean | null
 }
 
-/** RF_11: indicador de cumplimiento calculado en el servidor. */
-export interface FilaCumplimiento {
-  id?: number
+/** RF_07: estado de un documento o requisito. POR_APROBAR y RECHAZADO: el registro que lo originó no está aprobado. */
+export type EstadoRequerido = 'FALTA' | 'RECHAZADO' | 'POR_APROBAR' | 'VENCIDO' | 'POR_VENCER' | 'VIGENTE'
+
+/** RF_11: cumplimiento calculado en el servidor. `vigentes` incluye los que están por vencer. */
+export interface CumplimientoDocumental {
+  requeridos: number
+  vigentes: number
+  por_vencer: number
+  vencidos: number
+  faltantes: number
+  porcentaje: number
+  semaforo: 'VERDE' | 'AMARILLO' | 'ROJO'
+}
+export interface FilaDocumental extends CumplimientoDocumental {
   empresa_id: number
   nombre?: string
   departamento?: Departamento
+  /** null: requisitos que todavía no tienen documento. */
+  carpeta?: string | null
+}
+/** Avance de las tareas de una faena y, en `documentos`, su cumplimiento documental. */
+export interface FilaCumplimiento {
+  id: number
+  empresa_id: number
+  nombre: string
   requeridos: number
   vigentes: number
   porcentaje: number
   semaforo: 'VERDE' | 'AMARILLO' | 'ROJO'
   dias_restantes?: number | null
   alerta_termino?: boolean
+  documentos: CumplimientoDocumental
+}
+/** Algo que se exige: un requisito (de la empresa o de un trabajador) o un documento obligatorio. */
+export interface ItemExigido {
+  clave: string
+  tipo: 'REQUISITO' | 'DOCUMENTO'
+  requisito_id: number | null
+  empresa_id: number
+  departamento: Departamento
+  carpeta: string | null
+  servicio_ids: number[]
+  nombre: string
+  tipo_documento: string
+  exigido_por: string | null
+  obligatorio: boolean
+  trabajador_id: number | null
+  trabajador: string
+  estado: EstadoRequerido
+  fecha_vencimiento: string | null
+  documento_id: number | null
+}
+export interface PanelCumplimiento {
+  empresas: FilaDocumental[]
+  departamentos: FilaDocumental[]
+  carpetas: FilaDocumental[]
+  faenas: FilaCumplimiento[]
+  pendientes: ItemExigido[]
+  total_pendientes: number
 }
 
 /** RF_14: cierre diario de faena. */
@@ -335,6 +382,8 @@ export interface Documento {
   fecha_carga: string | null
   fecha_vencimiento: string | null
   obligatorio: boolean
+  /** Calculado en el servidor. */
+  estado?: EstadoRequerido
   origen?: OrigenDocumento
   /** Clasificación del documento (contrato, certificado, registro…), usada en la búsqueda (RF_05). */
   tipo?: string
@@ -351,6 +400,8 @@ export interface DocumentoInput {
   nombre: string
   departamento: Departamento
   carpeta: string
+  /** Permite que el documento cumpla el requisito de ese tipo. */
+  tipo?: string
   fecha_vencimiento: string | null
   obligatorio: boolean
   archivos: string[]
@@ -358,7 +409,7 @@ export interface DocumentoInput {
   trabajadores_ids?: number[]
 }
 
-export type AsignacionDocumento = Required<Pick<DocumentoInput, 'servicio_id' | 'trabajadores_ids'>>
+export type AsignacionDocumento = Partial<Pick<DocumentoInput, 'servicio_id' | 'trabajadores_ids' | 'tipo'>>
 
 /** Archivo leído en el navegador para la carga masiva (RF_06). */
 export interface ArchivoCarga {
@@ -389,8 +440,6 @@ export interface ObservacionInput {
   actualizar_hasta: string | null
 }
 
-export type EstadoDocumento = 'VIGENTE' | 'POR_VENCER' | 'VENCIDO' | 'FALTANTE'
-
 /** Empresa a la que una persona puede ingresar. `seleccion` es el RUT de la empresa o "SANTI". */
 export interface OpcionEmpresa {
   seleccion: string
@@ -407,25 +456,47 @@ export interface Sesion {
 }
 
 // RF_07: requisitos por mandante y alertas
-export type EstadoRequisito = 'FALTA' | 'VENCIDO' | 'POR_VENCER' | 'VIGENTE'
-export interface Requisito {
-  id: number
-  empresa_id: number
-  mandante: string
-  nombre: string
-  tipo_documento: string
-  dias_aviso: number
-  activo: boolean
-  estado: EstadoRequisito
-  documento_id: number | null
-  fecha_vencimiento: string | null
-}
 export interface RequisitoInput {
   empresa_id: number
+  /** Común a todas las empresas; solo la define Santi Consultores. */
+  base_legal: boolean
   mandante: string
   nombre: string
   tipo_documento: string
+  departamento: Departamento
+  /** Un documento para la empresa, o uno por cada trabajador de sus faenas. */
+  alcance: 'EMPRESA' | 'TRABAJADOR'
+  obligatorio: boolean
+  /** Vence a los días indicados si el documento no trae su propia fecha. */
+  vigencia_dias: number | null
   dias_aviso: number
+}
+/** Requisito guardado; sin empresa es de la base legal. */
+export type RequisitoCatalogo = Omit<RequisitoInput, 'empresa_id' | 'base_legal'> & { id: number; empresa_id: number | null; activo: boolean }
+export interface Requisito extends RequisitoInput {
+  id: number
+  activo: boolean
+  /** NO_APLICA: se exige por trabajador y no hay ninguno en sus faenas. */
+  estado: EstadoRequerido | 'NO_APLICA'
+  documento_id: number | null
+  fecha_vencimiento: string | null
+  trabajadores: { total: number; al_dia: number } | null
+}
+/** RF_07 CA9: cambio de estado de un requisito. */
+export interface CambioEstado {
+  id: number
+  fecha: string
+  trabajador: string | null
+  documento: string | null
+  anterior: EstadoRequerido | null
+  nuevo: EstadoRequerido
+  responsable: string
+}
+/** RF_07 CA2: documentos exigidos a un trabajador por la base legal y el mandante de su faena. */
+export interface RequisitosTrabajador extends Trabajador {
+  total: number
+  al_dia: number
+  documentos: ItemExigido[]
 }
 export interface Alerta {
   tipo: 'VENCIDO' | 'FALTA' | 'OBSERVACION' | 'POR_VENCER' | 'NEGATIVA' | 'NO_APTO'

@@ -51,6 +51,11 @@ def _auditar(*args, **kwargs):
     auditar(*args, **kwargs)
 
 
+def _cambios(request, empresa):
+    from .cumplimiento import registrar_cambios
+    registrar_cambios([empresa], request.user)
+
+
 def error(mensaje, codigo=400):
     exc = ValidationError if codigo == 400 else PermissionDenied if codigo == 403 else NotFound
     raise exc({'detail': mensaje} if codigo == 400 else mensaje)
@@ -293,11 +298,19 @@ def por_asignar(d, trabajadores):
     return d.origen != Documento.Origen.FORMATO and d.trabajador not in SIN_TRABAJADOR and not trabajadores
 
 
-def documento_json(d, usuario):
+def vigencias_visibles(usuario):
+    from .cumplimiento import vigencias
+    return vigencias(list(empresas_visibles(usuario)))
+
+
+def documento_json(d, usuario, plazos=None):
     dep = d.carpeta.departamento
     trabajadores = list(d.trabajadores.all())
     pendiente = por_asignar(d, trabajadores)
     es_registro = d.origen == Documento.Origen.FORMATO
+    from .cumplimiento import estado_y_vence, ficha
+    plazos = vigencias_visibles(usuario) if plazos is None else plazos
+    estado, vence = estado_y_vence(ficha(d), date.today(), plazos.get((dep.empresa_id, d.tipo.strip().lower())))
     propio = puede(usuario, TRABAJADOR)
     if propio:
         # Cada trabajador ve su nombre, no el de quienes comparten el documento.
@@ -310,7 +323,7 @@ def documento_json(d, usuario):
         'trabajadores': [{'id': t.id, 'nombre': t.nombre} for t in trabajadores], 'por_asignar': pendiente,
         'servicio_id': d.servicio_id, 'servicio': d.servicio.nombre if d.servicio else None,
         'fecha_carga': timezone.localdate(d.fecha_carga).isoformat() if d.fecha_carga else None,
-        'fecha_vencimiento': d.fecha_vencimiento.isoformat() if d.fecha_vencimiento else None,
+        'fecha_vencimiento': vence.isoformat() if vence else None, 'estado': estado,
         'obligatorio': d.obligatorio, 'origen': d.origen, 'tipo': d.tipo,
         'nombre_original': d.nombre_original or (f'{d.nombre}.pdf' if es_registro else None), 'tamano_bytes': d.tamano_bytes,
         'archivos': [f'/api/documentos/{d.id}/descargar/'] if descargable else [],
@@ -424,7 +437,8 @@ class DocumentosView(APIView):
                 if not valor.isdigit():
                     error('Filtro no válido')
                 qs = qs.filter(**{campo: valor})
-        return Response([documento_json(d, request.user) for d in qs])
+        plazos = vigencias_visibles(request.user)
+        return Response([documento_json(d, request.user, plazos) for d in qs])
 
     def post(self, request):
         """Documento en papel escaneado (captura E)."""
@@ -448,12 +462,13 @@ class DocumentosView(APIView):
         extension = '.pdf' if 'application/pdf' in archivos[0][:40] else '.png' if 'image/png' in archivos[0][:40] else '.jpg'
         try:
             documento = guardar_archivo(
-                request.user, carpeta, nombre, 'Escaneo', archivo_desde_data_url(nombre + extension, archivos[0]),
+                request.user, carpeta, nombre, str(d.get('tipo') or '').strip() or 'Escaneo', archivo_desde_data_url(nombre + extension, archivos[0]),
                 trabajadores=trabajadores, servicio=servicio, fecha_vencimiento=fecha_o_nada(d.get('fecha_vencimiento')),
                 obligatorio=bool(d.get('obligatorio', True)), origen=Documento.Origen.ESCANEO)
         except ValueError as e:
             error(str(e))
         _auditar(request, 'ESCANEAR', 'documento', documento.id, documento.nombre, empresa)
+        _cambios(request, empresa)
         return Response(documento_json(documento, request.user), status=201)
 
 
@@ -477,10 +492,16 @@ class DocumentoDetalleView(APIView):
                 elegidos = trabajadores_permitidos(request.user, {'trabajadores_ids': request.data['trabajadores_ids']}, empresa)
                 documento.trabajadores.set(elegidos)
                 documento.trabajador = ', '.join(t.nombre for t in elegidos)[:180]
-            documento.save(update_fields=['servicio', 'trabajador'])
+            if 'tipo' in request.data:
+                tipo = str(request.data['tipo'] or '').strip()
+                if not 0 < len(tipo) <= 100:
+                    error('Indica el tipo de documento')
+                documento.tipo = tipo
+            documento.save(update_fields=['servicio', 'trabajador', 'tipo'])
         documento = documentos_visibles(request.user).get(pk=pk)
         _auditar(request, 'ASIGNAR', 'documento', pk,
-                 f"{documento.nombre} → {documento.trabajador or 'documento de la empresa'}", empresa)
+                 f"{documento.nombre} → {documento.trabajador or 'documento de la empresa'} · {documento.tipo}", empresa)
+        _cambios(request, empresa)
         return Response(documento_json(documento, request.user))
 
 
@@ -526,6 +547,7 @@ class CargaMasivaView(APIView):
         if not guardados:
             error(f'Ningún archivo es válido: {rechazados[0]["motivo"]}')
         _auditar(request, 'CARGA_MASIVA', 'documento', '', f'{len(guardados)} guardados, {len(rechazados)} rechazados', empresa)
+        _cambios(request, empresa)
         return Response({'recibidos': len(archivos), 'guardados': guardados, 'rechazados': rechazados})
 
 
@@ -882,6 +904,7 @@ class RegistrosView(APIView):
         archivar_pdf(registro)
         _auditar(request, 'CORREGIR' if original else 'ENVIAR', 'registro', registro.id,
                  f'{formato.codigo} · corrige el folio {original.id}' if original else formato.codigo, empresa)
+        _cambios(request, empresa)
         return Response(registro_json(registro), status=201)
 
 
@@ -910,4 +933,5 @@ class ValidacionRegistroView(APIView):
         registro.save(update_fields=['estado', 'motivo', 'validado_por', 'fecha_validacion', 'hash_validacion'])
         archivar_pdf(registro)
         _auditar(request, estado, 'registro', registro.id, motivo, registro.empresa)
+        _cambios(request, registro.empresa)
         return Response(registro_json(registro))
