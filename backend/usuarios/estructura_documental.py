@@ -9,7 +9,7 @@ from django.utils.functional import cached_property
 from rest_framework import generics, serializers, status
 from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.response import Response
-from rest_framework.exceptions import NotFound, APIException
+from rest_framework.exceptions import APIException, NotFound, PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 
 from .almacenamiento_documental import procesar_archivo
@@ -92,6 +92,15 @@ class CarpetaDetalleView(AlcanceEmpresa, generics.RetrieveUpdateDestroyAPIView):
     def get_queryset(self):
         carpetas = self.departamento.carpetas.all()
         return carpetas.select_for_update() if self.request.method in ('PATCH', 'DELETE') else carpetas
+
+    def get_object(self):
+        carpeta = super().get_object()
+        if self.request.method in ('PATCH', 'DELETE') and not es_administrador_santi(self.request.user):
+            # B-37: misma regla que /api/carpetas/: la estructura base solo la modifica Santi Consultores.
+            from operacion.api import base_de
+            if base_de(carpeta):
+                raise PermissionDenied('Esta carpeta es parte de la estructura base; solo Santi Consultores puede modificarla')
+        return carpeta
 
     @transaction.atomic
     def update(self, request, *args, **kwargs):
@@ -316,7 +325,9 @@ class DocumentosCarpetaView(
             'nombre': 'nombre__icontains', 'tipo': 'tipo__icontains',
             'desde': 'fecha_documento__gte', 'hasta': 'fecha_documento__lte',
         }
-        return carpeta.documentos.filter(**{
+        # Mismo alcance por faena que /api/documentos/ (B-04).
+        from operacion.api import documentos_visibles
+        return documentos_visibles(self.request.user).filter(carpeta=carpeta, **{
             campos[campo]: valor for campo, valor in filtros.validated_data.items() if valor
         })
 
@@ -492,5 +503,8 @@ class DocumentoDescargaView(
             self.carpeta.documentos.all(),
             pk=self.kwargs['documento_id'],
         )
+        # B-20: la descarga por esta ruta también queda en la bitácora.
+        from operacion.api_ea3 import auditar
+        auditar(request, 'DESCARGAR', 'documento', documento.pk, documento.nombre, self.empresa)
 
         return descargar_documento(documento)

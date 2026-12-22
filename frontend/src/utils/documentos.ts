@@ -28,6 +28,28 @@ export interface FiltrosExtra {
   /** Rango de fecha de carga, en formato AAAA-MM-DD (ambos extremos incluidos). */
   desde?: string
   hasta?: string
+  /** RF_05 CA3: búsqueda por faena y por trabajador. */
+  servicio?: number | ''
+  trabajador?: number | typeof POR_ASIGNAR | ''
+}
+
+export const POR_ASIGNAR = 'POR_ASIGNAR'
+
+/** Texto corto para la lista: un registro puede reunir a toda la cuadrilla. */
+export function resumenTrabajadores(d: Documento) {
+  const n = d.trabajadores?.length ?? 0
+  return n > 2 ? `${d.trabajadores![0].nombre} y ${n - 1} más` : d.trabajador
+}
+
+/** Faenas y trabajadores presentes en los documentos, para los filtros. */
+export function opcionesFiltro(docs: Documento[]) {
+  const orden = (m: Map<number, string>) => [...m].sort((a, b) => a[1].localeCompare(b[1])).map(([id, nombre]) => ({ id, nombre }))
+  const faenas = new Map<number, string>(), trabajadores = new Map<number, string>()
+  for (const d of docs) {
+    if (d.servicio_id) faenas.set(d.servicio_id, d.servicio ?? `Faena ${d.servicio_id}`)
+    for (const t of d.trabajadores ?? []) trabajadores.set(t.id, t.nombre)
+  }
+  return { faenas: orden(faenas), trabajadores: orden(trabajadores), porAsignar: docs.some((d) => d.por_asignar) }
 }
 
 export function filtrarDocumentos(docs: Documento[], texto: string, depto: Departamento | '', extra: FiltrosExtra = {}) {
@@ -37,6 +59,8 @@ export function filtrarDocumentos(docs: Documento[], texto: string, depto: Depar
       (!depto || d.departamento === depto) &&
       (!t || `${d.nombre} ${d.trabajador} ${d.carpeta} ${d.tipo ?? ''}`.toLowerCase().includes(t)) &&
       (!extra.tipo || d.tipo === extra.tipo) &&
+      (!extra.servicio || d.servicio_id === extra.servicio) &&
+      (!extra.trabajador || (extra.trabajador === POR_ASIGNAR ? !!d.por_asignar : !!d.trabajadores?.some((t) => t.id === extra.trabajador))) &&
       (!extra.desde || (!!d.fecha_carga && d.fecha_carga >= extra.desde)) &&
       (!extra.hasta || (!!d.fecha_carga && d.fecha_carga <= extra.hasta)),
   )

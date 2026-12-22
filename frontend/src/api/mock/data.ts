@@ -43,7 +43,9 @@ function rutFicticio(cuerpo: number): string {
 /** 20 trabajadores: 12 en el servicio 1, 6 en el 2 y 2 en el 3. */
 export const trabajadoresIniciales: Trabajador[] = NOMBRES.map((nombre, i) => {
   const servicio_id = i < 12 ? 1 : i < 18 ? 2 : 3
-  return { id: i + 1, empresa_id: servicio_id, servicio_id, nombre, rut: rutFicticio(15000000 + i * 137911), cargo: CARGOS[i % CARGOS.length] }
+  return { id: i + 1, empresa_id: servicio_id, servicio_id, nombre,
+    // Pedro Rojas también tiene cuenta: su ficha se reconoce por el RUT.
+    rut: i === 0 ? '16.789.012-1' : rutFicticio(15000000 + i * 137911), cargo: CARGOS[i % CARGOS.length] }
 })
 
 export const usuariosIniciales: Usuario[] = [

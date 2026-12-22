@@ -263,11 +263,14 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
       form.append('carpeta_id', String(datos.carpeta_id))
       form.append('tipo', datos.tipo)
       if (datos.fecha_vencimiento) form.append('fecha_vencimiento', datos.fecha_vencimiento)
+      if (datos.servicio_id) form.append('servicio_id', String(datos.servicio_id))
+      for (const id of datos.trabajadores_ids ?? []) form.append('trabajadores_ids', String(id))
       for (const a of archivos) form.append('archivos', await aBlob(a.contenido), a.nombre)
       return pedir<ResumenCarga>('/documentos/carga-masiva/', { method: 'POST', body: form })
     },
     listarDocumentos: (_u, empresaId) => pedir<Documento[]>(`/documentos/${empresaId ? `?empresa=${empresaId}` : ''}`),
     cargarDocumento: (_u, datos: DocumentoInput) => post<Documento>('/documentos/', datos),
+    asignarDocumento: (_u, id, datos) => post<Documento>(`/documentos/${id}/`, datos, 'PATCH'),
     agregarObservacion: (_u, id, datos) => post<Documento>(`/documentos/${id}/observaciones/`, datos),
     async descargarArchivo(ruta, nombre) {
       // La descarga está protegida: se pide con el token y se entrega como archivo local.

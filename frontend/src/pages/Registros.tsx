@@ -11,7 +11,7 @@ import { NOMBRE_ESTADO_REGISTRO } from '../utils/formatos'
 export function Registros() {
   const api = useApi()
   const usuario = useUsuario()
-  const cargar = useCallback(() => Promise.all([api.listarRegistros(usuario), api.listarFormatos()]), [api, usuario])
+  const cargar = useCallback(() => Promise.all([api.listarRegistros(usuario), usuario.rol === 'TRABAJADOR' ? Promise.resolve([]) : api.listarFormatos()]), [api, usuario])
   const { datos, error, cargando, recargar } = useCarga(cargar)
   const [rechazando, setRechazando] = useState<number | null>(null)
   const [motivo, setMotivo] = useState('')
@@ -49,7 +49,7 @@ export function Registros() {
   return (
     <section>
       <h1>{validador ? 'Bandeja de revisión' : 'Mis registros'}</h1>
-      {lista.length === 0 && <p className="sub-claro">Todavía no hay registros. Se crean al llenar un formato desde “Tareas del día”.</p>}
+      {lista.length === 0 && <p className="sub-claro">{usuario.rol === 'TRABAJADOR' ? 'Todavía no hay registros en los que participes.' : 'Todavía no hay registros. Se crean al llenar un formato desde “Tareas del día”.'}</p>}
       {errorAccion && <p className="error" role="alert">{errorAccion}</p>}
       <ul className="registros">
         {lista.map((r, i) => {
@@ -59,7 +59,7 @@ export function Registros() {
               <div className="registro-cab">
                 <div>
                   <span className="eyebrow">{r.codigo} · v{r.version}</span>
-                  <strong>{f?.nombre}</strong>
+                  <strong>{f?.nombre ?? r.formato}</strong>
                   <small>{r.automaticos.fecha} {r.automaticos.hora} · {r.automaticos.usuario}</small>
                 </div>
                 <span className={`badge reg-${r.estado.toLowerCase()}`}>{NOMBRE_ESTADO_REGISTRO[r.estado]}</span>

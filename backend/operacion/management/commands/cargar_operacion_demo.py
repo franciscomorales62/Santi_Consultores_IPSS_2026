@@ -80,5 +80,11 @@ class Command(BaseCommand):
             s = Servicio.objects.filter(empresa_id=v.empresa_id).first()
             if s:
                 AsignacionServicio.objects.get_or_create(usuario=v.usuario, servicio=s)
+        # B-03: cada cuenta de trabajador de la demo tiene su ficha en la nómina (se reconoce por el RUT).
+        for v in VinculoEmpresa.objects.filter(usuario__groups__name='Trabajador').select_related('usuario'):
+            s = Servicio.objects.filter(empresa_id=v.empresa_id).first()
+            if s:
+                TrabajadorNomina.objects.get_or_create(empresa_id=v.empresa_id, rut=v.rut, defaults={
+                    'servicio': s, 'nombre': v.usuario.get_full_name() or v.usuario.username, 'cargo': 'Ayudante'})
         self.stdout.write(f'Formatos: {Formato.objects.count()} · servicios: {Servicio.objects.count()} · '
                           f'nómina: {TrabajadorNomina.objects.count()}')

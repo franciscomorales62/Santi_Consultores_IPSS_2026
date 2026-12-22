@@ -172,6 +172,9 @@ export function LlenarFormato() {
   if (!formato || formato.estado !== 'PUBLICADO' || !versionActual(formato)) {
     return <section><h1>Formato no disponible</h1><p>Este formato no está publicado.</p><Link to="/tareas">Volver</Link></section>
   }
+  if (usuario.rol === 'SUPERVISOR' && servicios.length === 0) {
+    return <section><h1>{formato.nombre}</h1><p>No tienes faenas asignadas. Pide al administrador que te asigne una para poder registrar.</p><Link to="/tareas">Volver</Link></section>
+  }
   // H-03: la faena es la asignada; si hay varias (o ninguna asignada), se elige antes de llenar.
   const propias = usuario.servicios_ids?.length ? servicios.filter((s) => usuario.servicios_ids!.includes(s.id)) : servicios
   const servicioId = elegida ?? usuario.servicio_id ?? (propias.length === 1 ? propias[0].id : null)

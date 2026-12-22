@@ -35,6 +35,7 @@ export function Faenas() {
   if (cargando) return <p className="cargando">Cargando…</p>
   if (error) return <p className="error">{error}</p>
   const [servicios, nomina, usuarios, asignaciones, empresas] = datos!
+  const sinFaena = usuarios.filter((u) => u.rol === 'SUPERVISOR' && u.activo !== false && !asignaciones.some((a) => a.usuario_id === u.id))
   const personal = usuarios.filter((u) => u.rol === 'SUPERVISOR' || u.rol === 'PREVENCIONISTA')
 
   return (
@@ -42,6 +43,7 @@ export function Faenas() {
       <h1>Faenas y nómina</h1>
       {aviso && <p className="exito-texto" role="status">{aviso}</p>}
       {errorAccion && <p className="error" role="alert">{errorAccion}</p>}
+      {sinFaena.length > 0 && <p className="aviso aviso-error" role="status">Sin faena asignada, no pueden registrar: {sinFaena.map((u) => u.nombre).join(', ')}.</p>}
 
       <h2>Faenas</h2>
       <div className="tabla-scroll">

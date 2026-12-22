@@ -71,7 +71,7 @@ describe('RF_02 · Control de acceso por roles', () => {
     ['admin@andinos.cl', ['Cumplimiento', 'Formatos', 'Registros', 'Usuarios', 'Documentos', 'Requisitos y alertas', 'Calendario', 'Cierre diario', 'Faenas y nómina', 'Bitácora']],
     ['supervisor@andinos.cl', ['Tareas del día', 'Cumplimiento', 'Registros', 'Documentos', 'Calendario', 'Cierre diario']],
     ['prevencion@andinos.cl', ['Tareas del día', 'Cumplimiento', 'Registros', 'Documentos', 'Requisitos y alertas', 'Calendario', 'Cierre diario']],
-    ['trabajador@andinos.cl', ['Documentos']],
+    ['trabajador@andinos.cl', ['Registros', 'Documentos']],
     ['revisor@andinos.cl', ['Cumplimiento', 'Documentos', 'Requisitos y alertas', 'Bitácora']],
   ]
   it.each(casos)('CP-02-01 El menú de %s muestra solo las secciones de su rol', async (correo, esperado) => {

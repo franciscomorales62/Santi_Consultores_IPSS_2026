@@ -198,6 +198,12 @@ class Documento(models.Model):
     obligatorio = models.BooleanField(default=True)
     origen = models.CharField(max_length=10, choices=Origen.choices, default=Origen.CARGA)
 
+    # RF_05 CA4: faena y trabajadores de la nómina. `trabajador` (texto) queda como dato histórico: un documento
+    # con ese texto y sin fichas enlazadas está pendiente de revisión (B-03).
+    servicio = models.ForeignKey('operacion.Servicio', on_delete=models.PROTECT, null=True, blank=True,
+                                 related_name='documentos')
+    trabajadores = models.ManyToManyField('operacion.TrabajadorNomina', blank=True, related_name='documentos')
+
     class Meta:
         ordering = ('-fecha_documento', 'id')
 

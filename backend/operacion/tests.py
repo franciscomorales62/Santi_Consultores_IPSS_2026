@@ -10,7 +10,7 @@ from rest_framework.test import APITestCase
 
 from usuarios.models import Documento, Empresa, VinculoEmpresa
 
-from .models import Formato, Registro
+from .models import AsignacionServicio, Formato, Registro, Servicio, TrabajadorNomina
 from .reglas import errores_configuracion, validar_registro
 
 PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADwAAAAUCAYAAADRA14pAAAASElEQVR4Xu3TsQkAIBBD0ROcyDEc2DGcSFAstLdJCv9bICTcRQAAAKjlUqc60yGdUEfh0dvNV7EWVtsDyxf+7aJsHC8LAHi1AAnmDwLZ1Ef2AAAAAElFTkSuQmCC'  # firma con trazo real (RF_10: se rechaza el lienzo vacío)
@@ -31,6 +31,12 @@ class Base(APITestCase):
             u.groups.add(Group.objects.get(name=rol))
             VinculoEmpresa.objects.create(usuario=u, empresa=cls.empresa, rut=f'1{i}111111-{"1"}', correo=u.email)
             cls.cuentas[rol] = u
+        # RF_02 CA4: el supervisor trabaja con sus faenas asignadas; la ficha del trabajador se reconoce por su RUT.
+        cls.faena = Servicio.objects.filter(empresa=cls.empresa).first()
+        AsignacionServicio.objects.create(usuario=cls.cuentas['Supervisor'], servicio=cls.faena)
+        cls.ficha_trabajador = TrabajadorNomina.objects.create(
+            empresa=cls.empresa, servicio=cls.faena, nombre='Trabajador Prueba',
+            rut=cls.cuentas['Trabajador'].vinculo_empresa.rut)
 
     def setUp(self):
         temporal = TemporaryDirectory()

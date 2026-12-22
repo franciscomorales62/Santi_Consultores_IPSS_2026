@@ -43,6 +43,10 @@ export function Tareas() {
         </div>
       </div>
 
+      {usuario.rol === 'SUPERVISOR' && servicios.length === 0 && (
+        <p className="aviso aviso-error" role="alert">No tienes faenas asignadas. Pide al administrador que te asigne una para poder registrar.</p>
+      )}
+
       <ul className="tareas">
         {tareas.map((t, i) => (
           <li key={t.formato.id} className={`tarea tarea-${t.estado.toLowerCase()}`} style={{ '--i': i } as CSSProperties}>

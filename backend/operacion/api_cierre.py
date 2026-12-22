@@ -11,10 +11,11 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from usuarios.models import Documento
-from usuarios.permisos_empresa import GERENTE, PREVENCIONISTA, REVISOR, SUPER_ADMIN, SUPERVISOR
+from usuarios.permisos_empresa import GERENTE, PREVENCIONISTA, REVISOR, SUPER_ADMIN, SUPERVISOR, TRABAJADOR
 
 from .api import (
-    A_CODIGO_PAUTA, empresa_permitida, empresas_visibles, error, fecha_o_nada, puede, registro_json,
+    A_CODIGO_PAUTA, documentos_visibles, empresa_permitida, empresas_visibles, error, fecha_o_nada, nomina_visible,
+    puede, registro_json,
     registros_visibles, servicio_json, servicios_visibles, solo_no_trabajador, trabajador_json,
 )
 from .api_ea3 import auditar, estado_documento, ocurre, requisito_json
@@ -22,6 +23,7 @@ from .models import (
     AsignacionServicio, CierreDiario, Registro, Requisito, Servicio, TareaProgramada, TrabajadorNomina,
 )
 from .pdf_registro import huella, verificar
+from .reglas import ids_trabajador
 
 ADMINS = (SUPER_ADMIN, GERENTE)
 
@@ -117,7 +119,7 @@ class AsignacionesView(APIView):
 
     def get(self, request):
         solo_no_trabajador(request.user)
-        qs = AsignacionServicio.objects.filter(servicio__empresa__in=empresas_visibles(request.user)).select_related('usuario', 'servicio')
+        qs = AsignacionServicio.objects.filter(servicio__in=servicios_visibles(request.user)).select_related('usuario', 'servicio')
         return Response([{'id': a.id, 'usuario_id': a.usuario_id, 'servicio_id': a.servicio_id,
                           'usuario': a.usuario.get_full_name() or a.usuario.username, 'servicio': a.servicio.nombre}
                          for a in qs])
@@ -163,10 +165,13 @@ class RegistroDetalleView(APIView):
         if r is None:
             raise NotFound('Registro no encontrado')
         version = r.formato.versiones.filter(version=r.version).first()
-        nomina = {t.id: trabajador_json(t) for t in TrabajadorNomina.objects.filter(empresa=r.empresa)}
-        return Response({**registro_json(r), 'formato': r.formato.nombre, 'campos': version.campos if version else [],
+        # Solo las fichas que aparecen en el registro; el trabajador, únicamente la suya.
+        fichas = nomina_visible(request.user) if puede(request.user, TRABAJADOR) else TrabajadorNomina.objects.all()
+        usados = {str(i) for i in ids_trabajador(version.campos, r.valores)} if version else set()
+        nomina = [trabajador_json(t) for t in fichas.filter(empresa=r.empresa) if str(t.id) in usados]
+        return Response({**registro_json(r, request.user), 'formato': r.formato.nombre, 'campos': version.campos if version else [],
                          'servicio': r.servicio.nombre if r.servicio else None, 'usuario': r.automaticos.get('usuario'),
-                         'nomina': list(nomina.values()), 'integro': verificar(r)})
+                         'nomina': nomina, 'integro': verificar(r)})
 
 
 class VerificarRegistroView(APIView):
@@ -193,15 +198,14 @@ def _semaforo(pct):
     return 'VERDE' if pct >= 90 else 'AMARILLO' if pct >= 70 else 'ROJO'
 
 
-def cumplimiento_empresa(empresa, hoy):
+def cumplimiento_empresa(empresa, hoy, visibles):
     """Vigentes ÷ requeridos: requisitos del mandante (FALTA cuenta como no vigente) + documentos
     obligatorios (los registros cuentan solo si fueron aprobados)."""
     items = []
     for r in Requisito.objects.filter(empresa=empresa, activo=True):
         e = requisito_json(r, hoy)['estado']
         items.append(('REQUISITO', None, e in ('VIGENTE', 'POR_VENCER')))
-    docs = Documento.objects.filter(carpeta__departamento__empresa=empresa, obligatorio=True).select_related(
-        'carpeta__departamento')
+    docs = visibles.filter(carpeta__departamento__empresa=empresa, obligatorio=True)
     aprobados = set(Registro.objects.filter(empresa=empresa, estado=Registro.Estado.APROBADO).values_list('documento_id', flat=True))
     origen_formato = Documento.Origen.FORMATO
     for d in docs:
@@ -247,8 +251,9 @@ class CumplimientoView(APIView):
                               'dias_restantes': restantes,
                               'alerta_termino': restantes is not None and 0 <= restantes <= 3})
             return Response(filas)
+        visibles = documentos_visibles(request.user)
         for empresa in empresas_visibles(request.user):
-            items = cumplimiento_empresa(empresa, hoy)
+            items = cumplimiento_empresa(empresa, hoy, visibles)
             if nivel == 'departamento':
                 for dep in ('PRP', 'RRHH', 'OPE', 'ADM'):
                     sub = [i for i in items if i[1] == dep]
@@ -327,11 +332,10 @@ class CierreDiarioView(APIView):
 # RF_15 y RF_08 CA5: avisos al prevencionista
 # ---------------------------------------------------------------------------
 
-def avisos_prevencion(empresas):
+def avisos_prevencion(registros):
     """Negativas a realizar una tarea y trabajadores NO APTO sin validar (aparecen en /api/alertas/)."""
     avisos = []
-    for r in Registro.objects.filter(empresa__in=empresas, estado=Registro.Estado.ENVIADO,
-                                     formato__codigo__in=('SC-PRP-NEG-01', 'SC-PRP-APT-01')).select_related('formato'):
+    for r in registros.filter(estado=Registro.Estado.ENVIADO, formato__codigo__in=('SC-PRP-NEG-01', 'SC-PRP-APT-01')):
         if r.formato.codigo == 'SC-PRP-APT-01' and r.valores.get('apto') != 'NO APTO':
             continue
         negativa = r.formato.codigo == 'SC-PRP-NEG-01'

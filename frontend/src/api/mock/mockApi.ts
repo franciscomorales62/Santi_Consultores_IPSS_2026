@@ -1,7 +1,7 @@
 import type { ApiService } from '../types'
 import { ApiError, datosDeFormato } from '../types'
 import type {
-  Alerta, Carpeta, Documento, Empresa, EmpresaInput, EntradaBitacora, EventoCalendario, Formato, Registro, Requisito, TareaProgramada, Usuario,
+  Alerta, Campo, Carpeta, Documento, Empresa, EmpresaInput, EntradaBitacora, EventoCalendario, Formato, Registro, Requisito, TareaProgramada, Usuario,
   UsuarioInput, Asignacion, CierreDiario, FilaCumplimiento, Servicio, Trabajador,
 } from '../../types'
 import {
@@ -37,16 +37,48 @@ export function crearMockApi(retardoMs = 250): ApiService {
   let carpetas: Carpeta[] = carpetasIniciales.map((c) => ({ ...c, empresa_id: null }))
   /** Intentos fallidos de inicio de sesión por usuario (RF_01: bloqueo de 15 min tras 5 fallos). */
   const intentos = new Map<number, { fallidos: number; bloqueadoHasta: number }>()
-  const documentos: Documento[] = documentosIniciales()
   let formatos: Formato[] = formatosIniciales()
   let registros: Registro[] = []
   // Copias editables (H-08: faenas y nómina se administran desde la plataforma).
   const servicios = serviciosIniciales.map((x) => ({ ...x }))
   const trabajadores = trabajadoresIniciales.map((x) => ({ ...x }))
-  const asignaciones: Asignacion[] = []
+  const documentos: Documento[] = documentosIniciales().map((d) => ({
+    ...d, trabajadores: trabajadores.filter((t) => t.empresa_id === d.empresa_id && t.nombre === d.trabajador).map(({ id, nombre }) => ({ id, nombre })),
+  }))
+  const asignaciones: Asignacion[] = usuarios.filter((u) => u.servicio_id && (u.rol === 'SUPERVISOR' || u.rol === 'PREVENCIONISTA'))
+    .map((u, i) => ({ id: i + 1, usuario_id: u.id, servicio_id: u.servicio_id!, usuario: u.nombre, servicio: servicios.find((s) => s.id === u.servicio_id)?.nombre }))
+  /** RF_02 CA4: el supervisor (y el prevencionista con asignación) trabaja solo con sus faenas. */
+  const limitado = (u: Usuario) => u.rol === 'SUPERVISOR' || (u.rol === 'PREVENCIONISTA' && asignaciones.some((a) => a.usuario_id === u.id))
+  const faenaVisible = (u: Usuario, id: number) => puedeAccederEmpresa(u, empresaDeServicio(id))
+    && (!limitado(u) || asignaciones.some((a) => a.usuario_id === u.id && a.servicio_id === id))
+  const fichasDe = (u: Usuario) => trabajadores.filter((t) => t.empresa_id === u.empresa_id && limpiarRut(t.rut) === limpiarRut(u.rut ?? '')).map((t) => t.id)
+  /** Datos de faena y trabajadores de una carga, con los nombres que muestra la lista. */
+  const vinculosDocumento = (u: Usuario, empresaId: number, d: { servicio_id?: number | null; trabajadores_ids?: number[] }) => {
+    if (d.servicio_id && empresaDeServicio(d.servicio_id) !== empresaId) throw new ApiError('El servicio no pertenece a la empresa', 400)
+    if (d.servicio_id && !faenaVisible(u, d.servicio_id)) throw new ApiError('No tienes asignada esa faena', 403)
+    const ids = d.trabajadores_ids ?? []
+    const fichas = trabajadores.filter((t) => ids.includes(t.id) && t.empresa_id === empresaId && faenaVisible(u, t.servicio_id))
+    if (fichas.length !== ids.length) throw new ApiError('Hay trabajadores que no pertenecen a la nómina de tus faenas', 400)
+    return { servicio_id: d.servicio_id ?? null, servicio: servicios.find((s) => s.id === d.servicio_id)?.nombre ?? null, por_asignar: false,
+      trabajador: fichas.map((t) => t.nombre).join(', ') || '—', trabajadores: fichas.map(({ id, nombre }) => ({ id, nombre })) }
+  }
   const cierres: CierreDiario[] = []
 
   // RF_07, RF_12 y RF_13 (datos de la demo sin backend)
+  const idsParticipantes = (campos: Campo[], valores: Registro['valores']) => campos.flatMap((c) => {
+    const v = valores[c.id]
+    if (c.tipo === 'trabajador') return v ? [Number(v)] : []
+    if (c.tipo !== 'tabla' || !Array.isArray(v)) return []
+    const cols = (c.columnas ?? []).filter((x) => x.tipo === 'trabajador')
+    return (v as Record<string, unknown>[]).flatMap((fila) => cols.map((x) => Number(fila[x.id]))).filter(Boolean)
+  })
+  const camposDe = (r: Registro) => formatos.find((f) => f.id === r.formato_id)?.versiones.find((v) => v.version === r.version)?.campos ?? []
+  /** RF_08 CA4: el registro queda en los documentos de quienes participaron. */
+  const participantes = (campos: Campo[], r: Pick<Registro, 'valores' | 'servicio_id'>) => {
+    const fichas = trabajadores.filter((t) => idsParticipantes(campos, r.valores).includes(t.id))
+    return { trabajador: fichas.map((t) => t.nombre).join(', ') || '—', trabajadores: fichas.map(({ id, nombre }) => ({ id, nombre })),
+      servicio_id: r.servicio_id || null, servicio: servicios.find((s) => s.id === r.servicio_id)?.nombre ?? null }
+  }
   const usuarioActual = () => usuarios.find((u) => u.id === sesionActual) ?? usuarios[0]
   const hoyIso = () => new Date().toISOString().slice(0, 10)
   const sumarDias = (iso: string, n: number) => {
@@ -221,7 +253,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
     },
 
     async listarServicios(usuario) {
-      return esperar(servicios.filter((s) => puedeAccederEmpresa(usuario, s.empresa_id)))
+      return esperar(servicios.filter((s) => faenaVisible(usuario, s.id)))
     },
 
     async listarUsuarios(usuario) {
@@ -248,7 +280,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
     async listarTrabajadores(usuario, servicioId) {
       return esperar(
         trabajadores.filter(
-          (t) => puedeAccederEmpresa(usuario, t.empresa_id) && (!servicioId || t.servicio_id === servicioId),
+          (t) => faenaVisible(usuario, t.servicio_id) && (!servicioId || t.servicio_id === servicioId),
         ),
       )
     },
@@ -290,7 +322,13 @@ export function crearMockApi(retardoMs = 250): ApiService {
     async listarDocumentos(usuario, empresaId) {
       const visibles = documentos.filter((d) => puedeAccederEmpresa(usuario, d.empresa_id))
       // El trabajador ve solo sus propios documentos (pauta, sección 4).
-      const propios = usuario.rol === 'TRABAJADOR' ? visibles.filter((d) => d.trabajador === usuario.nombre) : visibles
+      const fichas = fichasDe(usuario)
+      const deFaena = (d: Documento) => (d.servicio_id ? faenaVisible(usuario, d.servicio_id) : !d.trabajadores?.length
+        || d.trabajadores.some((x) => trabajadores.some((t) => t.id === x.id && faenaVisible(usuario, t.servicio_id))))
+      const propios = usuario.rol === 'TRABAJADOR'
+        ? visibles.filter((d) => d.trabajadores?.some((t) => fichas.includes(t.id))).map((d) => ({
+          ...d, trabajador: usuario.nombre, trabajadores: d.trabajadores!.filter((t) => fichas.includes(t.id)) }))
+        : limitado(usuario) ? visibles.filter(deFaena) : visibles
       return esperar(empresaId ? propios.filter((d) => d.empresa_id === empresaId) : propios)
     },
 
@@ -301,11 +339,18 @@ export function crearMockApi(retardoMs = 250): ApiService {
       if (!datos.carpeta) throw new ApiError('Elige la carpeta de destino', 400)
       if (!datos.archivos.length) throw new ApiError('Adjunta el documento escaneado', 400)
       const doc: Documento = {
-        ...datos, id: Math.max(0, ...documentos.map((d) => d.id)) + 1, nombre: datos.nombre.trim(),
+        ...datos, ...vinculosDocumento(usuario, datos.empresa_id, datos), id: Math.max(0, ...documentos.map((d) => d.id)) + 1, nombre: datos.nombre.trim(),
         fecha_carga: new Date().toISOString().slice(0, 10), origen: 'ESCANEO', observaciones: [],
       }
       documentos.push(doc)
       return esperar(doc)
+    },
+
+    async asignarDocumento(usuario, documentoId, datos) {
+      if (usuario.rol !== 'SUPER_ADMIN' && usuario.rol !== 'ADMIN_CLIENTE') throw new ApiError('Tu rol no puede asignar documentos', 403)
+      const doc = documentos.find((d) => d.id === documentoId)
+      if (!doc || !puedeAccederEmpresa(usuario, doc.empresa_id)) throw new ApiError('Documento no encontrado', 404)
+      return esperar(Object.assign(doc, vinculosDocumento(usuario, doc.empresa_id, datos)))
     },
 
     async cargarDocumentosMasivo(usuario, datos, archivos) {
@@ -315,6 +360,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
       const carpeta = carpetas.find((c) => c.id === datos.carpeta_id && (c.empresa_id === null || c.empresa_id === datos.empresa_id))
       if (!carpeta) throw new ApiError('Elige la carpeta de destino', 400)
       if (!datos.tipo.trim()) throw new ApiError('Indica el tipo de documento', 400)
+      const vinculos = vinculosDocumento(usuario, datos.empresa_id, datos)
       const guardados: Documento[] = []
       const rechazados: { archivo: string; motivo: string }[] = []
       for (const a of archivos) {
@@ -323,7 +369,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
         const doc: Documento = {
           id: Math.max(0, ...documentos.map((d) => d.id)) + 1, empresa_id: datos.empresa_id,
           nombre: a.nombre.replace(/\.[^.]+$/, ''), nombre_original: a.nombre, tamano_bytes: a.tamano,
-          departamento: carpeta.departamento, carpeta: carpeta.nombre, trabajador: '—', tipo: datos.tipo.trim(),
+          departamento: carpeta.departamento, carpeta: carpeta.nombre, ...vinculos, tipo: datos.tipo.trim(),
           fecha_carga: new Date().toISOString().slice(0, 10), fecha_vencimiento: datos.fecha_vencimiento,
           obligatorio: true, origen: 'CARGA', archivos: [a.contenido], observaciones: [],
         }
@@ -406,14 +452,17 @@ export function crearMockApi(retardoMs = 250): ApiService {
       const carpeta = carpetas.find((c) => c.id === f.carpeta_id)
       documentos.push({
         id: documentos.length + 100, empresa_id: datos.empresa_id, nombre: `${f.codigo} · ${f.nombre}`,
-        departamento: f.departamento, carpeta: carpeta?.nombre ?? 'Sin carpeta', trabajador: datos.automaticos.usuario,
+        departamento: f.departamento, carpeta: carpeta?.nombre ?? 'Sin carpeta', ...participantes(version.campos, datos),
         fecha_carga: datos.automaticos.fecha, fecha_vencimiento: null, obligatorio: true, origen: 'FORMATO',
       })
       return esperar(registro)
     },
 
     async listarRegistros(usuario) {
-      return esperar(registros.filter((r) => puedeAccederEmpresa(usuario, r.empresa_id)))
+      const fichas = fichasDe(usuario)
+      return esperar(registros.filter((r) => puedeAccederEmpresa(usuario, r.empresa_id)
+        && (usuario.rol !== 'TRABAJADOR' || idsParticipantes(camposDe(r), r.valores).some((id) => fichas.includes(id)))
+        && (!limitado(usuario) || !r.servicio_id || faenaVisible(usuario, r.servicio_id))).map((r) => ({ ...r, formato: buscarFormato(r.formato_id).nombre })))
     },
 
     async validarRegistro(id, estado, motivo) {
@@ -475,7 +524,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
     // RF_13
     async listarTareasProgramadas() {
       const u = usuarioActual()
-      return esperar(tareas.filter((t) => puedeAccederEmpresa(u, empresaDeServicio(t.servicio_id))))
+      return esperar(tareas.filter((t) => faenaVisible(u, t.servicio_id)))
     },
     async programarTarea(datos) {
       const u = usuarioActual()
@@ -504,7 +553,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
       const hoy = hoyIso()
       const eventos: EventoCalendario[] = []
       for (let dia = desde; dia <= hasta; dia = sumarDias(dia, 1)) {
-        for (const t of tareas.filter((x) => puedeAccederEmpresa(u, empresaDeServicio(x.servicio_id)))) {
+        for (const t of tareas.filter((x) => faenaVisible(u, x.servicio_id))) {
           if (!ocurreEl(t, dia)) continue
           const hecho = registros.some((r) => r.formato_id === t.formato_id && r.servicio_id === t.servicio_id && r.automaticos.fecha === dia)
           eventos.push({ ...t, tarea_id: t.id, fecha: dia, estado: hecho ? 'CUMPLIDA' : dia < hoy ? 'ATRASADA' : 'PENDIENTE' })
@@ -557,7 +606,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
     async asignarServicio(usuarioId, servicioId) {
       const previa = asignaciones.find((a) => a.usuario_id === usuarioId && a.servicio_id === servicioId)
       if (previa) return esperar(previa)
-      const a: Asignacion = { id: asignaciones.length + 1, usuario_id: usuarioId, servicio_id: servicioId,
+      const a: Asignacion = { id: Math.max(0, ...asignaciones.map((x) => x.id)) + 1, usuario_id: usuarioId, servicio_id: servicioId,
         usuario: usuarios.find((x) => x.id === usuarioId)?.nombre, servicio: servicios.find((x) => x.id === servicioId)?.nombre }
       asignaciones.push(a)
       return esperar(a)

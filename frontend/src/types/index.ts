@@ -213,6 +213,8 @@ export type EstadoRegistro = 'ENVIADO' | 'APROBADO' | 'RECHAZADO'
 
 export interface Registro {
   id: number
+  /** Nombre del formato (lo envía el servidor). */
+  formato?: string
   formato_id: number
   codigo: string
   version: number
@@ -233,7 +235,7 @@ export interface Registro {
   creado?: string | null
 }
 
-export type RegistroInput = Omit<Registro, 'id' | 'estado'>
+export type RegistroInput = Omit<Registro, 'id' | 'estado' | 'formato'>
 
 /** H-10: detalle de un registro para revisarlo antes de aprobar. */
 export interface RegistroDetalle extends Registro {
@@ -306,7 +308,14 @@ export interface Documento {
   nombre: string
   departamento: Departamento
   carpeta: string
+  /** Nombres de los trabajadores, para mostrar y buscar; '—' si es de la empresa. */
   trabajador: string
+  /** RF_05 CA4: fichas de la nómina y faena a las que pertenece. */
+  trabajadores?: { id: number; nombre: string }[]
+  servicio_id?: number | null
+  servicio?: string | null
+  /** B-03: nombra a alguien, pero falta indicar a qué ficha de la nómina corresponde. */
+  por_asignar?: boolean
   fecha_carga: string | null
   fecha_vencimiento: string | null
   obligatorio: boolean
@@ -326,11 +335,14 @@ export interface DocumentoInput {
   nombre: string
   departamento: Departamento
   carpeta: string
-  trabajador: string
   fecha_vencimiento: string | null
   obligatorio: boolean
   archivos: string[]
+  servicio_id?: number | null
+  trabajadores_ids?: number[]
 }
+
+export type AsignacionDocumento = Required<Pick<DocumentoInput, 'servicio_id' | 'trabajadores_ids'>>
 
 /** Archivo leído en el navegador para la carga masiva (RF_06). */
 export interface ArchivoCarga {
@@ -346,6 +358,8 @@ export interface CargaMasivaInput {
   carpeta_id: number
   tipo: string
   fecha_vencimiento: string | null
+  servicio_id?: number | null
+  trabajadores_ids?: number[]
 }
 
 export interface ResumenCarga {

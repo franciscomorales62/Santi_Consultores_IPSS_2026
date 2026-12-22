@@ -13,8 +13,11 @@ from usuarios.permisos_empresa import GERENTE, PREVENCIONISTA, REVISOR, SUPER_AD
 from usuarios.permisos_empresa import TRABAJADOR
 from usuarios.red import ip_cliente
 
-from .api import CODIGO_ROL, empresa_permitida, empresas_visibles, error, fecha_o_nada, nombre_de, puede, rol_actual
-from .models import Bitacora, Formato, Observacion, Registro, Requisito, Servicio, TareaProgramada
+from .api import (
+    CODIGO_ROL, documentos_visibles, empresa_permitida, empresas_visibles, error, fecha_o_nada, nombre_de, puede,
+    registros_visibles, rol_actual, servicios_visibles,
+)
+from .models import Bitacora, Formato, Observacion, Registro, Requisito, TareaProgramada
 
 MAX_DIAS_CALENDARIO = 62
 
@@ -154,9 +157,9 @@ class AlertasView(APIView):
         empresas = empresas_visibles(request.user)
         alertas = []
         from .api_cierre import avisos_prevencion
-        alertas.extend(avisos_prevencion(empresas))
-        for d in Documento.objects.filter(carpeta__departamento__empresa__in=empresas, fecha_vencimiento__isnull=False,
-                                          fecha_vencimiento__lte=hoy + timedelta(days=30)):
+        alertas.extend(avisos_prevencion(registros_visibles(request.user)))
+        documentos = documentos_visibles(request.user)
+        for d in documentos.filter(fecha_vencimiento__isnull=False, fecha_vencimiento__lte=hoy + timedelta(days=30)):
             estado = estado_documento(d, hoy)
             alertas.append({'tipo': estado, 'empresa_id': d.carpeta.departamento.empresa_id, 'documento_id': d.id,
                             'titulo': d.nombre, 'fecha': d.fecha_vencimiento.isoformat(),
@@ -166,8 +169,7 @@ class AlertasView(APIView):
             if j['estado'] == 'FALTA':
                 alertas.append({'tipo': 'FALTA', 'empresa_id': r.empresa_id, 'documento_id': None,
                                 'titulo': r.nombre, 'fecha': None, 'detalle': f'Exigido por {r.mandante}; sin documento'})
-        for o in Observacion.objects.filter(documento__carpeta__departamento__empresa__in=empresas,
-                                            actualizar_hasta__lt=hoy):
+        for o in Observacion.objects.filter(documento__in=documentos.order_by().values('id'), actualizar_hasta__lt=hoy):
             alertas.append({'tipo': 'OBSERVACION', 'empresa_id': o.documento.carpeta.departamento.empresa_id,
                             'documento_id': o.documento_id, 'titulo': o.documento.nombre,
                             'fecha': o.actualizar_hasta.isoformat(), 'detalle': f'Plazo de observación vencido: {o.texto}'})
@@ -203,14 +205,14 @@ class TareasProgramadasView(APIView):
     def get(self, request):
         if puede(request.user, TRABAJADOR):
             error('Tu rol no tiene acceso a esta información', 403)
-        qs = TareaProgramada.objects.filter(servicio__empresa__in=empresas_visibles(request.user)).select_related('servicio', 'formato')
+        qs = TareaProgramada.objects.filter(servicio__in=servicios_visibles(request.user)).select_related('servicio', 'formato')
         return Response([tarea_json(t) for t in qs])
 
     def post(self, request):
         if not puede(request.user, SUPER_ADMIN, GERENTE, PREVENCIONISTA):
             error('Tu rol no puede programar tareas', 403)
         d = request.data
-        servicio = Servicio.objects.filter(pk=d.get('servicio_id'), empresa__in=empresas_visibles(request.user)).first()
+        servicio = servicios_visibles(request.user).filter(pk=d.get('servicio_id')).first()
         if servicio is None:
             error('Elige un servicio de tu empresa')
         formato = Formato.objects.filter(pk=d.get('formato_id'), estado=Formato.Estado.PUBLICADO).first()
@@ -241,7 +243,7 @@ class TareaProgramadaDetalleView(APIView):
     def delete(self, request, pk):
         if not puede(request.user, SUPER_ADMIN, GERENTE, PREVENCIONISTA):
             error('Tu rol no puede programar tareas', 403)
-        t = TareaProgramada.objects.filter(pk=pk, servicio__empresa__in=empresas_visibles(request.user)).first()
+        t = TareaProgramada.objects.filter(pk=pk, servicio__in=servicios_visibles(request.user)).first()
         if t is None:
             raise NotFound('Tarea no encontrada')
         auditar(request, 'ELIMINAR', 'tarea', t.id, t.formato.codigo, t.servicio.empresa)
@@ -261,7 +263,7 @@ class CalendarioView(APIView):
         hasta = fecha_o_nada(request.query_params.get('hasta')) or desde + timedelta(days=6)
         if hasta < desde or (hasta - desde).days > MAX_DIAS_CALENDARIO:
             error(f'Rango no válido (máximo {MAX_DIAS_CALENDARIO} días)')
-        tareas = list(TareaProgramada.objects.filter(servicio__empresa__in=empresas_visibles(request.user))
+        tareas = list(TareaProgramada.objects.filter(servicio__in=servicios_visibles(request.user))
                       .select_related('servicio', 'formato'))
         hechos = set(Registro.objects.filter(empresa__in=empresas_visibles(request.user), creado__date__gte=desde,
                                              creado__date__lte=hasta)

@@ -17,7 +17,7 @@ export const PERMISOS: Record<Rol, Seccion[]> = {
   ADMIN_CLIENTE: ['dashboard', 'formatos', 'registros', 'usuarios', 'faenas', 'documentos', 'requisitos', 'calendario', 'cierre', 'bitacora'],
   SUPERVISOR: ['tareas', 'dashboard', 'registros', 'documentos', 'calendario', 'cierre'],
   PREVENCIONISTA: ['tareas', 'dashboard', 'registros', 'documentos', 'requisitos', 'calendario', 'cierre'],
-  TRABAJADOR: ['documentos'],
+  TRABAJADOR: ['documentos', 'registros'],
   REVISOR: ['dashboard', 'documentos', 'requisitos', 'bitacora'],
 }
 

@@ -1,5 +1,5 @@
 import type {
-  ArchivoCarga, CargaMasivaInput, CarpetaInput, ResumenCarga, UsuarioInput,
+  ArchivoCarga, AsignacionDocumento, CargaMasivaInput, CarpetaInput, ResumenCarga, UsuarioInput,
   Campo, Carpeta, Documento, DocumentoInput, Empresa, EmpresaInput, EstadoFormato, EstadoRegistro, Formato, Registro,
   ObservacionInput, OpcionEmpresa, RegistroInput, Servicio, Sesion, Trabajador, Usuario,
   Alerta, EntradaBitacora, EventoCalendario, Requisito, RequisitoInput, TareaProgramada, TareaProgramadaInput,
@@ -63,6 +63,8 @@ export interface ApiService {
   listarDocumentos(usuario: Usuario, empresaId?: number): Promise<Documento[]>
   /** Carga un documento escaneado (o subido) en una carpeta. */
   cargarDocumento(usuario: Usuario, datos: DocumentoInput): Promise<Documento>
+  /** Indica la faena y los trabajadores de un documento que quedó por asignar. */
+  asignarDocumento(usuario: Usuario, documentoId: number, datos: AsignacionDocumento): Promise<Documento>
   /** El revisor deja una observación sobre un documento, opcionalmente con fecha límite. */
   agregarObservacion(usuario: Usuario, documentoId: number, datos: ObservacionInput): Promise<Documento>
   /** RF_06: carga masiva; cada archivo se valida por separado y se informa el resultado. */

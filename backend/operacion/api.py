@@ -10,6 +10,7 @@ from datetime import date
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.db.models.deletion import ProtectedError
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -100,12 +101,46 @@ def solo_no_trabajador(usuario):
         error('Tu rol no tiene acceso a esta información', 403)
 
 
+def limitado_a_faenas(usuario):
+    """RF_02 CA4: el supervisor trabaja solo con sus faenas asignadas (sin asignación, ninguna). El
+    prevencionista también, si tiene alguna; sin asignación atiende a toda la empresa."""
+    return puede(usuario, SUPERVISOR) or (
+        puede(usuario, PREVENCIONISTA) and AsignacionServicio.objects.filter(usuario=usuario).exists())
+
+
+def rut_de(usuario):
+    return getattr(getattr(usuario, 'vinculo_empresa', None), 'rut', None) or '-'
+
+
 def servicios_visibles(usuario):
-    """Faenas visibles: las de su empresa; supervisor y prevencionista con asignación, solo las suyas."""
+    """Único filtro de faenas permitidas: lo usan nómina, documentos, registros, calendario, cierres y alertas."""
     qs = Servicio.objects.filter(empresa__in=empresas_visibles(usuario))
-    if puede(usuario, SUPERVISOR, PREVENCIONISTA) and AsignacionServicio.objects.filter(usuario=usuario).exists():
-        qs = qs.filter(asignaciones__usuario=usuario)
+    if limitado_a_faenas(usuario):
+        qs = qs.filter(id__in=AsignacionServicio.objects.filter(usuario=usuario).values('servicio'))
+    elif puede(usuario, TRABAJADOR):
+        qs = qs.filter(id__in=TrabajadorNomina.objects.filter(rut=rut_de(usuario)).values('servicio'))
     return qs
+
+
+def nomina_visible(usuario):
+    qs = TrabajadorNomina.objects.filter(empresa__in=empresas_visibles(usuario))
+    if limitado_a_faenas(usuario):
+        qs = qs.filter(servicio__in=servicios_visibles(usuario))
+    elif puede(usuario, TRABAJADOR):
+        qs = qs.filter(rut=rut_de(usuario))
+    return qs
+
+
+def servicio_permitido(usuario, servicio_id, empresa):
+    """Faena elegida en una carga o un registro. None si no se indicó."""
+    if not servicio_id:
+        return None
+    servicio = Servicio.objects.filter(pk=servicio_id, empresa=empresa).first() if str(servicio_id).isdigit() else None
+    if servicio is None:
+        error('El servicio no pertenece a la empresa')
+    if not servicios_visibles(usuario).filter(pk=servicio.pk).exists():
+        error('No tienes asignada esa faena', 403)
+    return servicio
 
 
 def servicio_json(s):
@@ -135,7 +170,7 @@ class TrabajadoresView(APIView):
 
     def get(self, request):
         solo_no_trabajador(request.user)
-        qs = TrabajadorNomina.objects.filter(empresa__in=empresas_visibles(request.user))
+        qs = nomina_visible(request.user)
         if request.query_params.get('servicio'):
             qs = qs.filter(servicio_id=request.query_params['servicio'])
         return Response([trabajador_json(t) for t in qs])
@@ -247,27 +282,81 @@ def observacion_json(o):
             'actualizar_hasta': o.actualizar_hasta.isoformat() if o.actualizar_hasta else None}
 
 
-def documento_json(d):
+SIN_TRABAJADOR = ('', '—')
+
+
+def por_asignar(d, trabajadores):
+    """El documento nombra a alguien, pero no se sabe con certeza a qué ficha de la nómina corresponde."""
+    return d.origen != Documento.Origen.FORMATO and d.trabajador not in SIN_TRABAJADOR and not trabajadores
+
+
+def documento_json(d, usuario):
     dep = d.carpeta.departamento
+    trabajadores = list(d.trabajadores.all())
+    pendiente = por_asignar(d, trabajadores)
+    es_registro = d.origen == Documento.Origen.FORMATO
+    propio = puede(usuario, TRABAJADOR)
+    if propio:
+        # Cada trabajador ve su nombre, no el de quienes comparten el documento.
+        trabajadores = [t for t in trabajadores if t.rut == rut_de(usuario)]
+    # El respaldo de un registro se genera al descargarlo; reúne datos de toda la cuadrilla, por eso no va al trabajador.
+    descargable = bool(d.archivo) or (es_registro and not propio and hasattr(d, 'registro'))
     return {
         'id': d.id, 'empresa_id': dep.empresa_id, 'nombre': d.nombre, 'departamento': A_CODIGO_PAUTA[dep.codigo],
-        'carpeta': d.carpeta.nombre, 'trabajador': d.trabajador or '—',
+        'carpeta': d.carpeta.nombre, 'trabajador': ', '.join(t.nombre for t in trabajadores) or (d.trabajador if pendiente else '—'),
+        'trabajadores': [{'id': t.id, 'nombre': t.nombre} for t in trabajadores], 'por_asignar': pendiente,
+        'servicio_id': d.servicio_id, 'servicio': d.servicio.nombre if d.servicio else None,
         'fecha_carga': timezone.localdate(d.fecha_carga).isoformat() if d.fecha_carga else None,
         'fecha_vencimiento': d.fecha_vencimiento.isoformat() if d.fecha_vencimiento else None,
         'obligatorio': d.obligatorio, 'origen': d.origen, 'tipo': d.tipo,
-        'nombre_original': d.nombre_original or None, 'tamano_bytes': d.tamano_bytes,
-        'archivos': [f'/api/documentos/{d.id}/descargar/'] if d.archivo else [],
+        'nombre_original': d.nombre_original or (f'{d.nombre}.pdf' if es_registro else None), 'tamano_bytes': d.tamano_bytes,
+        'archivos': [f'/api/documentos/{d.id}/descargar/'] if descargable else [],
         'observaciones': [observacion_json(o) for o in d.observaciones.all()],
     }
 
 
 def documentos_visibles(usuario):
     qs = Documento.objects.filter(carpeta__departamento__empresa__in=empresas_visibles(usuario)).select_related(
-        'carpeta__departamento').prefetch_related('observaciones__autor')
-    # El trabajador ve solo sus propios documentos (pauta, sección 4).
+        'carpeta__departamento', 'servicio', 'registro').prefetch_related('observaciones__autor', 'trabajadores')
+    # El trabajador ve solo sus propios documentos (pauta, sección 4), identificados por su RUT (B-03).
     if puede(usuario, TRABAJADOR):
-        qs = qs.filter(trabajador__iexact=nombre_de(usuario))
+        return qs.filter(id__in=Documento.trabajadores.through.objects.filter(
+            trabajadornomina__in=nomina_visible(usuario)).values('documento'))
+    if limitado_a_faenas(usuario):
+        # De sus faenas; sin faena, los de la empresa y los de sus trabajadores. No los que nombran a otra persona.
+        con_trabajador = Documento.trabajadores.through.objects
+        generales = Q(trabajador__in=SIN_TRABAJADOR) & ~Q(origen=Documento.Origen.FORMATO) & ~Q(
+            id__in=con_trabajador.values('documento'))
+        qs = qs.filter(
+            Q(servicio__in=servicios_visibles(usuario)) | Q(servicio=None) & (
+                generales | Q(cargado_por=usuario) | Q(registro__in=registros_de_faenas(usuario))
+                | Q(id__in=con_trabajador.filter(trabajadornomina__in=nomina_visible(usuario)).values('documento'))
+                & ~Q(origen=Documento.Origen.FORMATO)))
     return qs
+
+
+def lista_de(datos, campo):
+    """Lista enviada como JSON o como campo repetido de un formulario."""
+    valor = datos.getlist(campo) if hasattr(datos, 'getlist') else datos.get(campo)
+    return valor if isinstance(valor, list) else [] if valor in (None, '') else [valor]
+
+
+def trabajadores_permitidos(usuario, datos, empresa):
+    """Fichas de la nómina elegidas para un documento. Acepta también el nombre, si identifica a una sola persona."""
+    ids = {str(i) for i in lista_de(datos, 'trabajadores_ids')}
+    fichas = nomina_visible(usuario).filter(empresa=empresa)
+    if ids:
+        elegidos = list(fichas.filter(id__in=ids)) if all(i.isdigit() for i in ids) else []
+        if len(elegidos) != len(ids):
+            error('Hay trabajadores que no pertenecen a la nómina de tus faenas')
+        return elegidos
+    nombre = str(datos.get('trabajador') or '').strip()
+    if nombre in SIN_TRABAJADOR:
+        return []
+    elegidos = list(TrabajadorNomina.objects.filter(empresa=empresa, nombre__iexact=nombre)[:2])
+    if len(elegidos) != 1 or not fichas.filter(pk=elegidos[0].pk).exists():
+        error('Elige al trabajador desde la nómina')
+    return elegidos
 
 
 def archivo_desde_data_url(nombre, data_url):
@@ -291,7 +380,7 @@ def motivo_de(errores):
     return str(errores)
 
 
-def guardar_archivo(usuario, carpeta, nombre, tipo, archivo, **extra):
+def guardar_archivo(usuario, carpeta, nombre, tipo, archivo, trabajadores=(), **extra):
     """Valida el archivo (tipo por contenido, 10 MB) y lo guarda en almacenamiento privado."""
     individual = DocumentoCargaSerializer(data={'nombre': nombre[:180], 'tipo': tipo, 'fecha_documento': date.today(),
                                                 'archivo': archivo})
@@ -302,7 +391,10 @@ def guardar_archivo(usuario, carpeta, nombre, tipo, archivo, **extra):
                                   carpetas_autorizadas=carpeta.departamento.carpetas.all(), usuario=usuario)
     for campo, valor in extra.items():
         setattr(documento, campo, valor)
-    documento.save(update_fields=list(extra))
+    if trabajadores:
+        documento.trabajador = ', '.join(t.nombre for t in trabajadores)[:180]
+    documento.save(update_fields=[*extra, 'trabajador'])
+    documento.trabajadores.set(trabajadores)
     return documento
 
 
@@ -322,7 +414,14 @@ class DocumentosView(APIView):
         qs = documentos_visibles(request.user)
         if request.query_params.get('empresa'):
             qs = qs.filter(carpeta__departamento__empresa_id=request.query_params['empresa'])
-        return Response([documento_json(d) for d in qs])
+        # RF_05 CA3: búsqueda por faena y por trabajador.
+        for parametro, campo in (('servicio', 'servicio_id'), ('trabajador', 'trabajadores')):
+            valor = request.query_params.get(parametro)
+            if valor:
+                if not valor.isdigit():
+                    error('Filtro no válido')
+                qs = qs.filter(**{campo: valor})
+        return Response([documento_json(d, request.user) for d in qs])
 
     def post(self, request):
         """Documento en papel escaneado (captura E)."""
@@ -338,17 +437,46 @@ class DocumentosView(APIView):
         archivos = [a for a in d.get('archivos') or [] if isinstance(a, str) and a.startswith('data:')]
         if not archivos:
             error('Adjunta el documento escaneado')
+        servicio = servicio_permitido(request.user, d.get('servicio_id'), empresa)
+        trabajadores = trabajadores_permitidos(request.user, d, empresa)
         carpeta = carpeta_de_empresa(empresa, d.get('departamento'), d['carpeta'])
         extension = '.pdf' if 'application/pdf' in archivos[0][:40] else '.png' if 'image/png' in archivos[0][:40] else '.jpg'
         try:
             documento = guardar_archivo(
                 request.user, carpeta, nombre, 'Escaneo', archivo_desde_data_url(nombre + extension, archivos[0]),
-                trabajador=str(d.get('trabajador') or ''), fecha_vencimiento=fecha_o_nada(d.get('fecha_vencimiento')),
+                trabajadores=trabajadores, servicio=servicio, fecha_vencimiento=fecha_o_nada(d.get('fecha_vencimiento')),
                 obligatorio=bool(d.get('obligatorio', True)), origen=Documento.Origen.ESCANEO)
         except ValueError as e:
             error(str(e))
         _auditar(request, 'ESCANEAR', 'documento', documento.id, documento.nombre, empresa)
-        return Response(documento_json(documento), status=201)
+        return Response(documento_json(documento, request.user), status=201)
+
+
+class DocumentoDetalleView(APIView):
+    """Asigna la faena y los trabajadores de un documento ya cargado (revisión de los que quedaron por asignar)."""
+    permission_classes = (IsAuthenticated,)
+
+    def patch(self, request, pk):
+        if not puede(request.user, SUPER_ADMIN, GERENTE):
+            error('Tu rol no puede asignar documentos', 403)
+        documento = documentos_visibles(request.user).filter(pk=pk).first()
+        if documento is None:
+            raise NotFound('Documento no encontrado')
+        if documento.origen == Documento.Origen.FORMATO:
+            error('Los trabajadores de un registro son los que participaron en él')
+        empresa = documento.carpeta.departamento.empresa
+        with transaction.atomic():
+            if 'servicio_id' in request.data:
+                documento.servicio = servicio_permitido(request.user, request.data['servicio_id'], empresa)
+            if 'trabajadores_ids' in request.data:
+                elegidos = trabajadores_permitidos(request.user, {'trabajadores_ids': request.data['trabajadores_ids']}, empresa)
+                documento.trabajadores.set(elegidos)
+                documento.trabajador = ', '.join(t.nombre for t in elegidos)[:180]
+            documento.save(update_fields=['servicio', 'trabajador'])
+        documento = documentos_visibles(request.user).get(pk=pk)
+        _auditar(request, 'ASIGNAR', 'documento', pk,
+                 f"{documento.nombre} → {documento.trabajador or 'documento de la empresa'}", empresa)
+        return Response(documento_json(documento, request.user))
 
 
 class CargaMasivaView(APIView):
@@ -377,14 +505,17 @@ class CargaMasivaView(APIView):
         if not tipo:
             error('Indica el tipo de documento')
         vence = fecha_o_nada(d.get('fecha_vencimiento'))
+        servicio = servicio_permitido(request.user, d.get('servicio_id'), empresa)
+        trabajadores = trabajadores_permitidos(request.user, d, empresa)
         guardados, rechazados = [], []
         for a in archivos:
             nombre = str(a.get('nombre', 'archivo'))
             try:
                 archivo = a.get('archivo') or archivo_desde_data_url(nombre, a.get('contenido'))
                 doc = guardar_archivo(request.user, carpeta, nombre.rsplit('.', 1)[0], tipo, archivo,
-                                      fecha_vencimiento=vence, origen=Documento.Origen.CARGA)
-                guardados.append(documento_json(doc))
+                                      trabajadores=trabajadores, servicio=servicio, fecha_vencimiento=vence,
+                                      origen=Documento.Origen.CARGA)
+                guardados.append(documento_json(doc, request.user))
             except (ValueError, ValidationError) as e:
                 rechazados.append({'archivo': nombre, 'motivo': motivo_de(getattr(e, 'detail', str(e)))})
         if not guardados:
@@ -408,7 +539,7 @@ class ObservacionesView(APIView):
         Observacion.objects.create(documento=documento, autor=request.user, rol=CODIGO_ROL[rol_actual(request.user)],
                                    texto=texto, actualizar_hasta=fecha_o_nada(request.data.get('actualizar_hasta')))
         _auditar(request, 'OBSERVAR', 'documento', documento.id, texto, documento.carpeta.departamento.empresa)
-        return Response(documento_json(Documento.objects.get(pk=pk)), status=201)
+        return Response(documento_json(documentos_visibles(request.user).get(pk=pk), request.user), status=201)
 
 
 class DescargaView(APIView):
@@ -418,8 +549,10 @@ class DescargaView(APIView):
         documento = documentos_visibles(request.user).filter(pk=pk).first()
         if documento is None:
             raise NotFound('Documento no encontrado')
-        _auditar(request, 'DESCARGAR', 'documento', documento.id, documento.nombre, documento.carpeta.departamento.empresa)
         registro = Registro.objects.filter(documento=documento).first()
+        if registro is not None and puede(request.user, TRABAJADOR):
+            error('Tu rol no puede descargar registros', 403)
+        _auditar(request, 'DESCARGAR', 'documento', documento.id, documento.nombre, documento.carpeta.departamento.empresa)
         if registro is not None and not documento.archivo:
             return respuesta_pdf(registro)
         return descargar_documento(documento)
@@ -442,7 +575,7 @@ class RegistroPdfView(APIView):
     def get(self, request, pk):
         if puede(request.user, TRABAJADOR):
             error('Tu rol no puede descargar registros', 403)
-        registro = Registro.objects.filter(pk=pk, empresa__in=empresas_visibles(request.user)).select_related(
+        registro = registros_visibles(request.user).filter(pk=pk).select_related(
             'formato', 'empresa', 'servicio', 'usuario', 'validado_por').first()
         if registro is None:
             raise NotFound('Registro no encontrado')
@@ -559,21 +692,42 @@ class EstadoFormatoView(APIView):
 # Registros (RF_08, RF_10, RF_12)
 # ---------------------------------------------------------------------------
 
-def registro_json(r):
-    return {'id': r.id, 'formato_id': r.formato_id, 'codigo': r.formato.codigo, 'version': r.version,
+def solo_lo_propio(r, usuario):
+    """RF_02 CA3: en un registro grupal, el trabajador ve su fila y no las firmas ni datos de los demás."""
+    version = r.formato.versiones.filter(version=r.version).first()
+    mios = {str(i) for i in nomina_visible(usuario).values_list('id', flat=True)}
+    valores = dict(r.valores)
+    for campo in version.campos if version else []:
+        columnas = [c['id'] for c in campo.get('columnas') or [] if c.get('tipo') == 'trabajador']
+        filas = valores.get(campo.get('id'))
+        if campo.get('tipo') == 'tabla' and columnas and isinstance(filas, list):
+            valores[campo['id']] = [f for f in filas if isinstance(f, dict) and mios & {str(f.get(c)) for c in columnas}]
+    return valores
+
+
+def registro_json(r, usuario=None):
+    valores = solo_lo_propio(r, usuario) if usuario is not None and puede(usuario, TRABAJADOR) else r.valores
+    return {'id': r.id, 'formato_id': r.formato_id, 'codigo': r.formato.codigo, 'formato': r.formato.nombre, 'version': r.version,
             'empresa_id': r.empresa_id, 'servicio_id': r.servicio_id, 'usuario_id': r.usuario_id,
-            'valores': r.valores, 'automaticos': r.automaticos, 'estado': r.estado, 'motivo': r.motivo or None,
+            'valores': valores, 'automaticos': r.automaticos, 'estado': r.estado, 'motivo': r.motivo or None,
             'hash_sha256': r.hash_sha256 or None, 'resultado': r.resultado or {}, 'id_cliente': r.id_cliente,
             'creado': r.creado.isoformat() if r.creado else None}
 
 
+def registros_de_faenas(usuario):
+    """Registros de sus faenas. Sin faena: los propios y, para el prevencionista, todos (son avisos que debe revisar)."""
+    sin_faena = Q(servicio=None) if puede(usuario, PREVENCIONISTA) else Q(servicio=None, usuario=usuario)
+    return Registro.objects.filter(Q(servicio__in=servicios_visibles(usuario)) | sin_faena,
+                                   empresa__in=empresas_visibles(usuario))
+
+
 def registros_visibles(usuario):
     qs = Registro.objects.filter(empresa__in=empresas_visibles(usuario)).select_related('formato')
+    if limitado_a_faenas(usuario):
+        return registros_de_faenas(usuario).select_related('formato')
     if puede(usuario, TRABAJADOR):
         # Solo los registros donde aparece en la nómina (por su RUT).
-        vinculo = getattr(usuario, 'vinculo_empresa', None)
-        mios = {str(i) for i in TrabajadorNomina.objects.filter(
-            empresa__in=empresas_visibles(usuario), rut=getattr(vinculo, 'rut', None) or '-').values_list('id', flat=True)}
+        mios = {str(i) for i in nomina_visible(usuario).values_list('id', flat=True)}
         ids = []
         for r in qs:
             version = r.formato.versiones.filter(version=r.version).first()
@@ -587,7 +741,7 @@ class RegistrosView(APIView):
     permission_classes = (IsAuthenticated,)
 
     def get(self, request):
-        return Response([registro_json(r) for r in registros_visibles(request.user)])
+        return Response([registro_json(r, request.user) for r in registros_visibles(request.user)])
 
     def post(self, request):
         d = request.data
@@ -612,15 +766,15 @@ class RegistrosView(APIView):
         version = formato.versiones.filter(version=d.get('version')).first()
         if version is None:
             error('Versión de formato inexistente')
-        servicio = None
-        if d.get('servicio_id'):
-            servicio = Servicio.objects.filter(pk=d['servicio_id'], empresa=empresa).first()
-            if servicio is None:
-                error('El servicio no pertenece a la empresa')
-        else:
+        servicio = servicio_permitido(usuario, d.get('servicio_id'), empresa)
+        if servicio is None:
             # H-03: si no llega la faena, se usa la asignada al usuario (si tiene una sola).
             propias = list(Servicio.objects.filter(empresa=empresa, asignaciones__usuario=usuario)[:2])
             servicio = propias[0] if len(propias) == 1 else None
+            if servicio is None and limitado_a_faenas(usuario):
+                if not propias:
+                    error('No tienes faenas asignadas. Pide al administrador que te asigne una.', 403)
+                error('Elige la faena del registro')
         valores = d.get('valores') if isinstance(d.get('valores'), dict) else {}
         # El backend vuelve a validar: no confía en la validación del navegador.
         errores = validar_registro(version.campos, valores)
@@ -641,8 +795,10 @@ class RegistrosView(APIView):
             carpeta = carpeta_de_empresa(empresa, formato.departamento, formato.carpeta.nombre)
             documento = Documento.objects.create(
                 carpeta=carpeta, nombre=f'{formato.codigo} · {formato.nombre}'[:180], tipo='Registro',
-                fecha_documento=ahora.date(), fecha_carga=ahora, cargado_por=usuario, trabajador=nombre_de(usuario),
+                fecha_documento=ahora.date(), fecha_carga=ahora, cargado_por=usuario, servicio=servicio,
                 origen=Documento.Origen.FORMATO, obligatorio=True)
+            # RF_08 CA4: queda en los documentos de todos los trabajadores que participaron.
+            documento.trabajadores.set(TrabajadorNomina.objects.filter(empresa=empresa, id__in=usados))
             registro = Registro(formato=formato, version=version.version, empresa=empresa, servicio=servicio,
                                 usuario=usuario, valores=valores, automaticos=automaticos, documento=documento,
                                 id_cliente=id_cliente, resultado=resultados_prueba(version.campos, valores))
@@ -663,7 +819,7 @@ class ValidacionRegistroView(APIView):
     def post(self, request, pk):
         if not puede(request.user, SUPER_ADMIN, GERENTE, PREVENCIONISTA):
             error('Tu rol no puede validar registros', 403)
-        registro = Registro.objects.filter(pk=pk, empresa__in=empresas_visibles(request.user)).first()
+        registro = registros_visibles(request.user).filter(pk=pk).first()
         if registro is None:
             raise NotFound('Registro no encontrado')
         estado = request.data.get('estado')

@@ -139,7 +139,7 @@ describe('mockApi · formatos y registros', () => {
 })
 
 describe('mockApi · escaneo y observaciones (reunión 23-11)', () => {
-  const base = { empresa_id: 1, nombre: 'Contrato escaneado', departamento: 'RRHH' as const, carpeta: 'Carpeta de ingreso', trabajador: 'Pedro Rojas', fecha_vencimiento: null, obligatorio: true, archivos: ['contrato.pdf'] }
+  const base = { empresa_id: 1, nombre: 'Contrato escaneado', departamento: 'RRHH' as const, carpeta: 'Carpeta de ingreso', trabajadores_ids: [1], fecha_vencimiento: null, obligatorio: true, archivos: ['contrato.pdf'] }
 
   it('carga un documento escaneado en su carpeta', async () => {
     const api = crearMockApi(0)

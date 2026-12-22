@@ -55,7 +55,9 @@ describe('Documentos · escaneo de un documento en papel', () => {
     await user.click(within(form).getByRole('button', { name: 'Guardar en la carpeta' }))
     expect(within(form).getByRole('alert')).toHaveTextContent('Escanea')
 
-    await user.selectOptions(within(form).getByLabelText('Trabajador (opcional)'), 'Carlos Soto')
+    await user.selectOptions(within(form).getByLabelText('Trabajador (opcional)'), '3')
+    await user.selectOptions(within(form).getByLabelText('Trabajador (opcional)'), '4')
+    await user.click(within(form).getByRole('button', { name: 'Quitar a Jorge Díaz' }))
     await user.type(within(form).getByLabelText('Vence el (opcional)'), '2027-06-30')
     await user.click(within(form).getByRole('button', { name: /Escanear documento/ }))
     const escaner = within(form).getByRole('dialog', { name: 'Escáner de documentos' })

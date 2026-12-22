@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.2** (22-12-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.3** (22-12-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -144,6 +144,9 @@ Cuerpo: `{ "razon_social", "rut", "contacto", "telefono", "activa" }`. El RUT se
 - Reglas: RUT de la persona válido; RUT y correo únicos dentro de la empresa; el `ADMIN_CLIENTE` solo asigna Supervisor, Prevencionista, Trabajador y Revisor (no escala privilegios); nadie se desactiva a sí mismo.
 
 **`GET /api/servicios/`** → `[{ "id", "empresa_id", "nombre", "mandante", "fecha_inicio", "fecha_termino" }]` (de su empresa).
+
+**Alcance por faena (RF_02 CA4).** El supervisor recibe solo datos de sus faenas asignadas; sin asignación, ninguno. El prevencionista se limita a las suyas si tiene alguna asignada; si no, ve toda la empresa. Rige para faenas, nómina, documentos, registros, tareas programadas, calendario, cierres, cumplimiento y alertas. Cargar o enviar a una faena no asignada responde `403`; un elemento de otra faena, `404`. Los documentos generales de la empresa, sin faena ni trabajador, los ven todos.
+
 **`GET /api/trabajadores/?servicio={id}`** → `[{ "id", "empresa_id", "servicio_id", "nombre", "rut", "cargo" }]`.
 
 ### 5.3 Carpetas y documentos
@@ -154,17 +157,18 @@ Devuelve las carpetas de esa empresa: las de la estructura base (`empresa_id: nu
 **`POST /api/carpetas/`** `{ "empresa_id", "departamento", "nombre" }` (201) · **`PATCH /api/carpetas/{id}/`** `{ "nombre", "empresa_id" }` · **`DELETE /api/carpetas/{id}/?empresa={id}`** (204) · RF_05
 Reglas: nombre único por departamento y empresa; renombrar actualiza la carpeta de sus documentos; solo se elimina vacía (`409` si tiene documentos). Las carpetas base solo las modifica `SUPER_ADMIN`; las propias, también el `ADMIN_CLIENTE` de esa empresa.
 
-**`GET /api/documentos/?empresa={id}`** · **`GET /api/documentos/{id}/descargar/`** (archivo privado, exige token; `archivos` del documento trae esta ruta)
+**`GET /api/documentos/?empresa={id}&servicio={id}&trabajador={id}`** · **`GET /api/documentos/{id}/descargar/`** (archivo privado, exige token; `archivos` del documento trae esta ruta)
 
 ```json
 [{ "id": 2, "empresa_id": 1, "nombre": "Examen preocupacional", "departamento": "PRP",
    "carpeta": "Capacitación", "trabajador": "Pedro Rojas",
+   "trabajadores": [{ "id": 1, "nombre": "Pedro Rojas" }], "servicio_id": 1, "servicio": "Montaje Galpón 3", "por_asignar": false,
    "fecha_carga": "2026-04-29", "fecha_vencimiento": "2026-11-30", "obligatorio": true }]
 ```
 
 `fecha_carga = null` significa documento faltante. Campos opcionales: `origen`, `tipo`, `nombre_original`, `tamano_bytes`, `archivos` (arreglo) y `observaciones` (ver abajo).
 
-**`POST /api/documentos/carga-masiva/`** · RF_06 · `multipart/form-data` (campos `empresa_id`, `carpeta_id`, `tipo`, `fecha_vencimiento` y uno o más `archivos`). También acepta el JSON de abajo con archivos en base64.
+**`POST /api/documentos/carga-masiva/`** · RF_06 · `multipart/form-data` (campos `empresa_id`, `carpeta_id`, `tipo`, `fecha_vencimiento`, `servicio_id` opcional, `trabajadores_ids` repetido por cada trabajador y uno o más `archivos`). También acepta el JSON de abajo con archivos en base64.
 
 ```json
 // Solicitud
@@ -180,11 +184,15 @@ Límites: **50 archivos por carga** y **10 MB por archivo**; tipos PDF, JPG, PNG
 
 ```json
 { "empresa_id": 1, "nombre": "Anexo de contrato", "departamento": "RRHH", "carpeta": "Carpeta de ingreso",
-  "trabajador": "Carlos Soto", "fecha_vencimiento": "2027-06-30", "obligatorio": true,
+  "servicio_id": 1, "trabajadores_ids": [3, 4], "fecha_vencimiento": "2027-06-30", "obligatorio": true,
   "archivos": ["data:application/pdf;base64,...", "anexo.pdf"] }
 ```
 
 Respuesta `201`: el `Documento` con `origen: "ESCANEO"` y `fecha_carga` de hoy. Errores: `400` sin nombre, sin carpeta o sin archivos; `403` si el rol no puede subir o la empresa no es la suya.
+
+**`PATCH /api/documentos/{id}/`** `{ "servicio_id", "trabajadores_ids" }` → `Documento` · solo administradores. Asigna un documento que quedó `por_asignar`: nombra a alguien, pero no se sabe con certeza a qué ficha corresponde. Con `trabajadores_ids: []` pasa a ser de la empresa.
+
+El `TRABAJADOR` recibe solo los documentos enlazados a su ficha de la nómina, reconocida por su RUT, y ve únicamente su nombre. Los registros quedan enlazados a todos los trabajadores que participaron; su PDF reúne datos de toda la cuadrilla y no se entrega al trabajador (`403`).
 
 **`POST /api/documentos/{id}/observaciones/`** · el revisor deja un comentario condicionante (pedido por la clienta el 23-11-2026):
 
@@ -293,7 +301,7 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 
 > En una versión siguiente del contrato, las fotos y firmas deberían subirse como archivos (`multipart/form-data` o almacenamiento S3) y el registro guardar solo la URL. Mientras tanto se aceptan en base64.
 
-**`GET /api/registros/`** → `Registro[]` de la empresa del usuario.
+**`GET /api/registros/`** → `Registro[]` según el alcance del usuario, con `formato` (nombre). El trabajador recibe los registros en que participa, y en las tablas solo su fila.
 
 **`POST /api/registros/{id}/validacion/`** → `{ "estado": "APROBADO" | "RECHAZADO", "motivo": "texto" }` → `Registro`.
 `400 { "detail": "Indica el motivo del rechazo" }` si se rechaza sin motivo. Solo roles validadores (sección 4).
@@ -313,6 +321,7 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 | 1.0 | 15-11-2026 | Primera versión: autenticación, clientes, nómina, carpetas, documentos, formatos con versiones y registros con validación. |
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
+| 2.3 | 22-12-2026 | Documentos con `servicio_id`, `trabajadores` y `por_asignar`; filtros `servicio` y `trabajador`; `PATCH /api/documentos/{id}/`; alcance por faena en toda la API; registros del trabajador limitados a su parte; las rutas `/api/empresas/{id}/departamentos/…` aplican las mismas reglas y auditoría. |
 | 2.2 | 22-12-2026 | `cambiar-clave` devuelve tokens nuevos en vez de `204`; clave inicial exigida en toda la API; `clave_local` en `/auth/yo/`; `POST /api/registros/` responde `409` si `usuario_id` es de otra cuenta; bloqueo por persona y límite de fallos por dirección. |
 | 2.1 | 29-11-2026 | Ingreso solo con correo y contraseña; si la persona está en varias empresas, `409` con la lista para elegir. `POST /api/auth/cambiar-empresa/` y `empresas_disponibles` en `/auth/yo/`. El RUT de empresa ya no se escribe al iniciar sesión. |
 | 2.0 | 29-11-2026 | Contrato implementado en el backend (repositorio SantiApp-final) y verificado de punta a punta. Autenticación JWT con `/auth/yo/`, renovación y clave inicial `1234` con cambio obligatorio; nombres de campos de Django en empresas y usuarios (traducidos por el adaptador); roles de la pauta; app `operacion` con carpetas, documentos, formatos, registros, servicios y nómina; carga masiva en multipart. |

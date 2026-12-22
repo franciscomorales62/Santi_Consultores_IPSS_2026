@@ -195,7 +195,7 @@ class FaenasYNominaTests(Base):
         r = self.client.post('/api/asignaciones/', {'servicio_id': sid, 'usuario_id': self.cuentas['Supervisor'].pk}, format='json')
         self.assertEqual(r.status_code, 201)
         self.como('Supervisor')
-        self.assertEqual([s['id'] for s in self.client.get('/api/servicios/').data], [sid])
+        self.assertEqual([s['id'] for s in self.client.get('/api/servicios/').data], [self.faena.pk, sid])
         self.assertEqual(self.client.post('/api/servicios/', {'empresa_id': self.empresa.pk, 'nombre': 'X',
                                                               'fecha_inicio': '2026-12-01'}, format='json').status_code, 403)
 

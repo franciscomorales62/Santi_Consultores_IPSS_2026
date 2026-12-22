@@ -29,14 +29,14 @@ export function DetalleRegistro({ registro }: { registro: RegistroDetalle }) {
             <dt>{c.etiqueta}</dt>
             <dd>
               {c.tipo === 'tabla' && Array.isArray(registro.valores[c.id]) ? (
-                <table>
+                <div style={{ overflowX: 'auto', contain: 'inline-size' }}><table>
                   <thead><tr>{(c.columnas ?? []).map((col) => <th key={col.id}>{col.etiqueta}</th>)}</tr></thead>
                   <tbody>
                     {(registro.valores[c.id] as unknown as Record<string, ValorCampo>[]).map((fila, i) => (
                       <tr key={i}>{(c.columnas ?? []).map((col) => <td key={col.id}><Valor campo={col} valor={fila[col.id]} nomina={registro.nomina} /></td>)}</tr>
                     ))}
                   </tbody>
-                </table>
+                </table></div>
               ) : <Valor campo={c} valor={registro.valores[c.id]} nomina={registro.nomina} />}
               {registro.resultado?.[c.id] && (
                 <p>Puntaje: {registro.resultado[c.id].puntaje} % · {registro.resultado[c.id].aprobado ? 'Aprobada' : 'Reprobada'}</p>

@@ -5,7 +5,7 @@
 | **Fecha** | 22-12-2026 |
 | **Punto de partida** | rama `main`, commit `ad5f58c` |
 | **Basada en** | [INFORME_BRECHAS_2.md](INFORME_BRECHAS_2.md): hallazgos B-01 a B-40 y tareas 1 a 38 |
-| **Estado** | Aprobada el 22-12-2026. Etapas 0 y 1 terminadas en la rama `cierre-final` |
+| **Estado** | Aprobada el 22-12-2026. Etapas 0, 1 y 2 terminadas en la rama `cierre-final` |
 
 ## Resumen
 
@@ -132,11 +132,11 @@ Las rutas usan las abreviaturas del informe: `op/` = `backend/operacion/`, `us/`
 
 ### Etapa 2 · Documentos, trabajadores y faenas
 
-- [ ] **Tarea 4 (B-03, B-12).** Relacionar cada documento con la ficha del trabajador. El trabajador ve solo los suyos, identificados por RUT. Los registros se asocian a todos los trabajadores que participaron. `us/models.py`, `op/api.py`
-- [ ] **Tarea 21 (B-13).** Agregar faena y varios trabajadores al documento, sus filtros y su selección en la carga individual y masiva. `op/api.py`, `fe/pages/Documentos.tsx`
-- [ ] **Tarea 5 (B-04).** Un único filtro de "faenas permitidas" para nómina, registros, calendario, tareas, cierres, cumplimiento y alertas. Rechazar envíos a faenas no asignadas. `op/api.py`, `op/api_ea3.py`, `op/api_cierre.py`
-- [ ] **Tarea 26 (B-37, B-20).** Retirar las rutas documentales heredadas que no usa el frontend, o aplicarles las mismas reglas y auditoría. `config/urls.py`, `us/estructura_documental.py`
-- [ ] **Tarea 23 (B-19).** Mostrar "Registros" al trabajador, solo con los suyos. `fe/auth/permissions.ts`
+- [x] **Tarea 4 (B-03, B-12).** Relacionar cada documento con la ficha del trabajador. El trabajador ve solo los suyos, identificados por RUT. Los registros se asocian a todos los trabajadores que participaron. `us/models.py`, `op/api.py`
+- [x] **Tarea 21 (B-13).** Agregar faena y varios trabajadores al documento, sus filtros y su selección en la carga individual y masiva. `op/api.py`, `fe/pages/Documentos.tsx`
+- [x] **Tarea 5 (B-04).** Un único filtro de "faenas permitidas" para nómina, registros, calendario, tareas, cierres, cumplimiento y alertas. Rechazar envíos a faenas no asignadas. `op/api.py`, `op/api_ea3.py`, `op/api_cierre.py`
+- [x] **Tarea 26 (B-37, B-20).** Retirar las rutas documentales heredadas que no usa el frontend, o aplicarles las mismas reglas y auditoría. `config/urls.py`, `us/estructura_documental.py`
+- [x] **Tarea 23 (B-19).** Mostrar "Registros" al trabajador, solo con los suyos. `fe/auth/permissions.ts`
 
 **Termina cuando:**
 
@@ -146,6 +146,18 @@ Las rutas usan las abreviaturas del informe: `op/` = `backend/operacion/`, `us/`
 - las 27 pruebas de aislamiento entre empresas siguen pasando.
 
 **Cuidado:** la migración enlaza los documentos existentes solo si el nombre identifica a **una** persona de la empresa. Los dudosos quedan sin enlace, en una lista para revisión manual, y el trabajador no los ve hasta que se asignen.
+
+**Resultado (22-12-2026):** se cumplen las cuatro condiciones, comprobadas con pruebas automáticas y en el navegador contra Django.
+
+- La tarea 26 se resolvió aplicando a las rutas heredadas las mismas reglas y auditoría. No se retiraron porque las pruebas de aislamiento las usan.
+- En un registro grupal, el trabajador ve su fila y no las firmas ni los RUT de los demás.
+- El prevencionista sin faenas asignadas sigue viendo toda la empresa. Con alguna asignada, solo las suyas, más los registros sin faena para no perder avisos de seguridad.
+
+**A tener en cuenta al publicar:**
+
+- Asignar antes las faenas a los supervisores, en "Faenas y nómina". Esa pantalla muestra quiénes están sin asignar.
+- Cada trabajador con cuenta necesita una ficha en la nómina con el mismo RUT. Sin ella no ve documentos ni registros.
+- Revisar los documentos "Por asignar" con el filtro de trabajador en Documentos. Hasta entonces el trabajador y el supervisor no los ven.
 
 ### Etapa 3 · Firma, formularios y registros
 
