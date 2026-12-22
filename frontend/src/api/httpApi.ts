@@ -21,7 +21,12 @@ import { formatearRut } from '../utils/rut'
 export interface AlmacenTokens {
   leer(): { token: string; refresh?: string } | null
   guardar(token: string, refresh?: string): void
+  /** Se llama cuando el servidor rechaza la renovación (sesión vencida o cerrada). */
+  vencida?(): void
 }
+
+/** Rutas que no usan la sesión: un 401 en ellas no se resuelve renovando el token. */
+const SIN_RENOVAR = ['/auth/login/', '/auth/refresh/', '/auth/salir/', '/auth/recuperar/', '/auth/restablecer/', '/auth/verificar-restablecimiento/']
 
 /** Nombre del grupo en Django ↔ código de rol del frontend (pauta SC-PAU-APP-01). */
 export const NOMBRE_ROL_BACKEND: Record<Rol, string> = {
@@ -109,14 +114,29 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
     ? { leer: () => { const t = almacen(); return t ? { token: t } : null }, guardar: () => undefined }
     : almacen
 
-  async function renovar(): Promise<boolean> {
+  // B-36: cada refresh sirve una sola vez. Si varias solicitudes fallan juntas, comparten la misma renovación.
+  let renovacion: Promise<boolean> | null = null
+  let ultimoRefresh: string | null = null
+
+  function renovar(): Promise<boolean> {
+    renovacion ??= pedirRenovacion().finally(() => { renovacion = null })
+    return renovacion
+  }
+
+  async function pedirRenovacion(): Promise<boolean> {
     const refresh = tokens.leer()?.refresh
     if (!refresh) return false
     const resp = await fetch(`${baseUrl}/auth/refresh/`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh }),
     })
-    if (!resp.ok) return false
+    if (!resp.ok) {
+      if (resp.status === 401) tokens.vencida?.()
+      return false
+    }
     const nuevo = await resp.json()
+    ultimoRefresh = nuevo.refresh ?? refresh
+    // Si mientras tanto se cerró la sesión o entró otra persona, estos tokens ya no corresponden.
+    if (tokens.leer()?.refresh !== refresh) return false
     tokens.guardar(nuevo.access, nuevo.refresh ?? refresh)
     return true
   }
@@ -135,9 +155,14 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
   }
 
   async function respuesta(ruta: string, opciones: RequestInit = {}, token?: string | null): Promise<Response> {
-    let resp = await enviar(ruta, opciones, token)
+    const usado = token ?? tokens.leer()?.token
+    let resp = await enviar(ruta, opciones, usado)
     // Token vencido (dura 15 min): se renueva una vez y se repite la solicitud.
-    if (resp.status === 401 && !ruta.startsWith('/auth/') && (await renovar())) resp = await enviar(ruta, opciones)
+    if (resp.status === 401 && !token && !SIN_RENOVAR.includes(ruta)) {
+      const vigente = tokens.leer()?.token
+      // Otra solicitud pudo renovarlo mientras esta esperaba la respuesta.
+      if ((vigente && vigente !== usado) || (await renovar())) resp = await enviar(ruta, opciones)
+    }
     if (!resp.ok) {
       let mensaje = `Error ${resp.status}`
       let datos: Record<string, unknown> | undefined
@@ -197,7 +222,11 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
       return sesionCon(await post<{ access: string; refresh: string }>('/auth/cambiar-empresa/', { seleccion }))
     },
     recuperarClave: (correo) => post<void>('/auth/recuperar/', { email: correo }),
-    cambiarClave: (actual, nueva) => post<void>('/auth/cambiar-clave/', { clave_actual: actual, clave_nueva: nueva }),
+    async cambiarClave(actual, nueva) {
+      const par = await post<{ access: string; refresh: string }>('/auth/cambiar-clave/', { clave_actual: actual, clave_nueva: nueva })
+      return { token: par.access, refresh: par.refresh }
+    },
+    renovarSesion: renovar,
 
     async listarEmpresas(usuario) {
       // /api/empresas/ es solo del super administrador (matriz RF_02); un cliente recibe su empresa en /auth/yo/.
@@ -270,7 +299,11 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
     calendario: (desde, hasta) => pedir<EventoCalendario[]>(`/calendario/?desde=${desde}&hasta=${hasta}`),
     validarRegistro: (id, estado, motivo) => post<Registro>(`/registros/${id}/validacion/`, { estado, motivo }),
 
-    salir: (refresh) => post<void>('/auth/salir/', { refresh }),
+    async salir(refresh) {
+      // B-02: si hay una renovación en curso, el token que hay que cerrar es el que resulte de ella.
+      if (renovacion && (await renovacion.then(() => true, () => false)) && ultimoRefresh) await post<void>('/auth/salir/', { refresh: ultimoRefresh })
+      await post<void>('/auth/salir/', { refresh })
+    },
     verificarSolicitud: (solicitud) => post<void>('/auth/verificar-restablecimiento/', { solicitud }),
     restablecerClave: (solicitud, clave) => post<void>('/auth/restablecer/', { solicitud, password: clave }),
     crearServicio: (datos) => post<Servicio>('/servicios/', datos),

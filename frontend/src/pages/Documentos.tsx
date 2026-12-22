@@ -262,7 +262,9 @@ export function Documentos() {
   const cargar = useCallback(
     () => Promise.all([
       api.listarDocumentos(usuario), api.listarCarpetas(empresaSel === '' ? undefined : empresaSel),
-      api.listarEmpresas(usuario), api.listarTrabajadores(usuario),
+      api.listarEmpresas(usuario),
+      // B-41: la nómina solo se usa al cargar; el trabajador no tiene acceso a ella y su pantalla quedaba vacía.
+      puedeCargarDocumentos(usuario.rol) ? api.listarTrabajadores(usuario) : Promise.resolve([]),
     ]),
     [api, usuario, empresaSel],
   )

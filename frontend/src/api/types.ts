@@ -21,6 +21,12 @@ export function datosDeFormato(f: FormatoDatos): FormatoDatos {
   return Object.fromEntries(CAMPOS_DATOS_FORMATO.map((k) => [k, f[k]])) as unknown as FormatoDatos
 }
 
+/** Tokens nuevos tras cambiar la contraseña: las demás sesiones quedan cerradas. */
+export interface TokensSesion {
+  token: string
+  refresh: string
+}
+
 /**
  * Contrato entre el frontend y el backend. Lo implementan dos adaptadores:
  * - mockApi: datos ficticios en memoria, para probar sin backend.
@@ -32,7 +38,9 @@ export interface ApiService {
   login(correo: string, clave: string, rutEmpresa?: string): Promise<Sesion>
   recuperarClave(correo: string): Promise<void>
   /** Cambio de contraseña (obligatorio si la cuenta tiene la clave inicial). */
-  cambiarClave(actual: string, nueva: string): Promise<void>
+  cambiarClave(actual: string, nueva: string): Promise<TokensSesion | void>
+  /** Renueva la sesión mientras la persona sigue trabajando aunque no use la API. Opcional: el mock no lo necesita. */
+  renovarSesion?(): Promise<boolean>
   /** Cambia la sesión a otra empresa de la misma persona, sin pedir la contraseña. */
   cambiarEmpresa(seleccion: string): Promise<Sesion>
 

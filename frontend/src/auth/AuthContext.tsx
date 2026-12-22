@@ -1,6 +1,7 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
-import type { ApiService } from '../api/types'
-import { CLAVE_SESION } from '../api'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import type { ApiService, TokensSesion } from '../api/types'
+import { CLAVE_SESION, EVENTO_SESION_VENCIDA } from '../api'
+import { inactivo, registrarActividad, vigilarActividad } from './inactividad'
 import type { OpcionEmpresa, Sesion, Usuario } from '../types'
 import { empresasPorElegir } from '../api/types'
 
@@ -8,8 +9,10 @@ interface AuthValor {
   usuario: Usuario | null
   iniciarSesion(correo: string, clave: string, rutEmpresa?: string): Promise<Usuario>
   cerrarSesion(): void
+  /** Por qué se cerró la sesión sin que la persona lo pidiera (se muestra en el ingreso). */
+  motivoCierre: string | null
   /** Tras cambiar la clave inicial, la cuenta ya no queda marcada. */
-  claveCambiada(): void
+  claveCambiada(tokens?: TokensSesion | void): void
   /** Cambia a otra empresa de la misma persona sin pedir la contraseña. */
   cambiarEmpresa(seleccion: string): Promise<Usuario>
   /** Empresas por elegir tras autenticarse (la persona trabaja en varias). Null si no hay elección pendiente. */
@@ -33,6 +36,10 @@ function leerSesion(): Sesion | null {
       sessionStorage.removeItem(CLAVE_SESION)
       return null
     }
+    if (sesion && inactivo()) {
+      sessionStorage.removeItem(CLAVE_SESION)
+      return null
+    }
     return sesion
   } catch {
     return null
@@ -48,16 +55,29 @@ function guardarSesion(sesion: Sesion | null) {
   }
 }
 
+/** Refresh vigente: el adaptador HTTP lo reemplaza en cada renovación. */
+function refreshGuardado(): string | undefined {
+  try {
+    return (JSON.parse(sessionStorage.getItem(CLAVE_SESION) ?? 'null') as Sesion | null)?.refresh
+  } catch {
+    return undefined
+  }
+}
+
 export function AuthProvider({ api, children }: { api: ApiService; children: ReactNode }) {
   const [sesion, setSesion] = useState<Sesion | null>(leerSesion)
   // Credenciales ya verificadas mientras la persona elige empresa (solo en memoria, nunca en el almacenamiento).
   const [eligiendo, setEligiendo] = useState(false)
   const [pendiente, setPendiente] = useState<{ correo: string; clave: string; opciones: OpcionEmpresa[] } | null>(null)
 
+  const [motivoCierre, setMotivoCierre] = useState<string | null>(null)
+
   const iniciarSesion = useCallback(
     async (correo: string, clave: string, rutEmpresa?: string) => {
       try {
         const nueva = await api.login(correo, clave, rutEmpresa)
+        registrarActividad()
+        setMotivoCierre(null)
         guardarSesion(nueva)
         setSesion(nueva)
         setPendiente(null)
@@ -74,20 +94,37 @@ export function AuthProvider({ api, children }: { api: ApiService; children: Rea
     [api],
   )
 
-  const cerrarSesion = useCallback(() => {
+  const cerrarPor = useCallback((motivo: string | null) => {
     // H-19: el servidor deja el refresh en lista negra (si falla, la sesión local se cierra igual).
-    const refresh = sesion?.refresh
+    // B-02: se revoca el token guardado, que puede haberse renovado después de iniciar sesión.
+    const refresh = refreshGuardado()
     if (refresh) api.salir?.(refresh).catch(() => undefined)
     guardarSesion(null)
     setSesion(null)
-  }, [api, sesion])
+    setEligiendo(false)
+    setMotivoCierre(motivo)
+  }, [api])
+  const cerrarSesion = useCallback(() => cerrarPor(null), [cerrarPor])
 
-  const claveCambiada = useCallback(() => {
+  // RNF_04 (B-28): 30 minutos sin actividad de la persona cierran la sesión, aunque el panel siga consultando datos.
+  const activa = sesion !== null
+  useEffect(() => {
+    if (!activa) return
+    const alVencer = () => cerrarPor('Tu sesión venció. Vuelve a ingresar.')
+    window.addEventListener(EVENTO_SESION_VENCIDA, alVencer)
+    const dejar = vigilarActividad({
+      alExpirar: () => cerrarPor('Cerramos tu sesión tras 30 minutos sin actividad. Vuelve a ingresar.'),
+      renovar: () => { api.renovarSesion?.().catch(() => undefined) },
+    })
+    return () => { window.removeEventListener(EVENTO_SESION_VENCIDA, alVencer); dejar() }
+  }, [activa, api, cerrarPor])
+
+  const claveCambiada = useCallback((tokens?: TokensSesion | void) => {
     setSesion((s) => {
       if (!s) return s
       // Conserva el token que haya renovado el adaptador HTTP.
       const actual = leerSesion() ?? s
-      const nueva = { ...actual, usuario: { ...s.usuario, debe_cambiar_clave: false } }
+      const nueva = { ...actual, ...(tokens ?? {}), usuario: { ...s.usuario, debe_cambiar_clave: false } }
       guardarSesion(nueva)
       return nueva
     })
@@ -97,8 +134,10 @@ export function AuthProvider({ api, children }: { api: ApiService; children: Rea
   const cambiarEmpresa = useCallback(
     async (seleccion: string) => {
       const nueva = await api.cambiarEmpresa(seleccion)
+      const anterior = refreshGuardado()
       guardarSesion(nueva)
       setSesion(nueva)
+      if (anterior && anterior !== nueva.refresh) api.salir?.(anterior).catch(() => undefined)
       return nueva.usuario
     },
     [api],
@@ -129,11 +168,11 @@ export function AuthProvider({ api, children }: { api: ApiService; children: Rea
 
   const valor = useMemo(
     () => ({
-      usuario: sesion?.usuario ?? null, iniciarSesion, cerrarSesion, claveCambiada, cambiarEmpresa,
+      usuario: sesion?.usuario ?? null, iniciarSesion, cerrarSesion, motivoCierre, claveCambiada, cambiarEmpresa,
       empresasPendientes: pendiente?.opciones ?? (eligiendo ? sesion?.usuario.empresas_disponibles ?? null : null),
       elegirEmpresa, cancelarEleccion, eligiendoEmpresa: eligiendo, pedirEleccion,
     }),
-    [sesion, iniciarSesion, cerrarSesion, claveCambiada, cambiarEmpresa, pendiente, eligiendo, elegirEmpresa, cancelarEleccion, pedirEleccion],
+    [sesion, iniciarSesion, cerrarSesion, motivoCierre, claveCambiada, cambiarEmpresa, pendiente, eligiendo, elegirEmpresa, cancelarEleccion, pedirEleccion],
   )
   return <AuthContext.Provider value={valor}>{children}</AuthContext.Provider>
 }

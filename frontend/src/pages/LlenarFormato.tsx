@@ -8,7 +8,7 @@ import type { DatosAutomaticos, Formato, Registro, Servicio, Trabajador, ValorCa
 import { versionActual } from '../utils/constructor'
 import { horaActual, hoyIso } from '../utils/formatos'
 import { resultadoChecklist, validarRegistro, valoresIniciales, type Errores, type Valores } from '../utils/validacion'
-import { encolar, esErrorDeRed, nuevoIdCliente } from '../utils/colaSinConexion'
+import { encolar, esErrorDeRed, esSesionVencida, nuevoIdCliente } from '../utils/colaSinConexion'
 
 function dispositivo(): string {
   const ua = navigator.userAgent
@@ -73,15 +73,16 @@ function Llenado({ formato, nomina, servicio }: { formato: Formato; nomina: Trab
         servicio_id: servicio?.id ?? 0, usuario_id: usuario.id, valores, automaticos, id_cliente: idCliente,
       }
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        await encolar(datos)
+        await encolar(datos, usuario)
         setSinConexion(true)
         return
       }
       try {
         setGuardado(await api.crearRegistro(datos))
       } catch (err) {
-        if (!esErrorDeRed(err)) throw err
-        await encolar(datos)
+        // Sesión vencida mientras llenaba: el registro queda en el dispositivo y se envía al volver a ingresar.
+        if (!esErrorDeRed(err) && !esSesionVencida(err)) throw err
+        await encolar(datos, usuario)
         setSinConexion(true)
       }
     } catch (err) {

@@ -63,7 +63,7 @@ class ClaveInicialTests(APITestCase):
         self.assertEqual(self.client.post(url, {'clave_actual': '1234', 'clave_nueva': '1234'}).status_code, 400)
         self.assertEqual(self.client.post(url, {'clave_actual': '1234', 'clave_nueva': 'corta1'}).status_code, 400)
         r = self.client.post(url, {'clave_actual': '1234', 'clave_nueva': 'Montaje2026Norte'})
-        self.assertEqual(r.status_code, 204)
+        self.assertEqual(r.status_code, 200)
         self.assertFalse(ClaveInicial.objects.filter(usuario=usuario).exists())
         self.assertEqual(self.ingresar('1234').status_code, 401)
         self.assertEqual(self.ingresar('Montaje2026Norte').status_code, 200)
@@ -93,7 +93,8 @@ class YoTests(APITestCase):
                                       'fecha_creacion': r.data['empresa']['fecha_creacion']},
                                   'empresas_disponibles': [{'seleccion': '76111222-8', 'empresa': 'F',
                                                             'rut': '76111222-8', 'actual': True}],
-                                  'servicio_id': None, 'servicios_ids': []})
+                                  'servicio_id': None, 'servicios_ids': [], 'clave_local': r.data['clave_local']})
+        self.assertEqual(len(r.data['clave_local']), 64)
         sin_rol = get_user_model().objects.create_user('sinrol')
         self.client.force_authenticate(sin_rol)
         self.assertEqual(self.client.get('/api/auth/yo/').status_code, 403)

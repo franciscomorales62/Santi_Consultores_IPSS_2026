@@ -123,7 +123,7 @@ class IngresoSinRutTests(APITestCase):
     def test_cambiar_la_clave_actualiza_las_cuentas_de_la_persona_con_la_misma_clave(self):
         self.client.force_authenticate(self.cuentas[self.a.pk])
         r = self.client.post('/api/auth/cambiar-clave/', {'clave_actual': self.clave, 'clave_nueva': 'Nueva2026Sur'})
-        self.assertEqual(r.status_code, 204)
+        self.assertEqual(r.status_code, 200)
         for empresa, esperada in ((self.a, 'Nueva2026Sur'), (self.b, 'Nueva2026Sur'), (self.c, 'OtraClave2026')):
             self.cuentas[empresa.pk].refresh_from_db()
             self.assertTrue(self.cuentas[empresa.pk].check_password(esperada), empresa.razon_social)

@@ -4,6 +4,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.hashers import check_password
 from django.db import transaction
 from django.utils import timezone
+from django.conf import settings
 from rest_framework import serializers
 from rest_framework.exceptions import APIException, AuthenticationFailed
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
@@ -11,9 +12,11 @@ from rest_framework_simplejwt.views import TokenObtainPairView
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
 
 from .models import IntentosAcceso
+from .red import ip_cliente
 from .vinculos_empresa import correo_normalizado, normalizar_rut
 
 
@@ -49,6 +52,15 @@ def cuentas_de_correo(correo):
     ).filter(is_active=True).order_by('pk'))
 
 
+def cuentas_de_persona(usuario):
+    """La cuenta y las demás de la misma persona (mismo correo), en orden fijo para bloquear filas sin interbloqueos."""
+    vinculo = getattr(usuario, 'vinculo_empresa', None)
+    correo = correo_normalizado((vinculo.correo if vinculo else None) or usuario.email)
+    cuentas = {u.pk: u for u in (cuentas_de_correo(correo) if correo else [])}
+    cuentas[usuario.pk] = usuario
+    return [cuentas[pk] for pk in sorted(cuentas)]
+
+
 def agregar_cuentas(token, ids):
     """Las cuentas verificadas con la contraseña viajan en el token: permiten cambiar de empresa sin reingresarla."""
     token['cuentas'] = sorted(set(ids))
@@ -70,13 +82,13 @@ class AccesoCorreoSerializer(TokenObtainPairSerializer):
         candidatas = cuentas_de_correo(correo)
         if len(candidatas) <= 1:
             return candidatas[0] if candidatas else None
-        ahora = timezone.now()
-        validas = [u for u in candidatas if check_password(clave, u.password)
-                   and not IntentosAcceso.objects.filter(usuario=u, bloqueado_hasta__gt=ahora).exists()]
-        if len(validas) > 1:
+        validas = [u for u in candidatas if check_password(clave, u.password)]
+        # B-01: el bloqueo es de la persona, no de una de sus cuentas.
+        bloqueada = IntentosAcceso.objects.filter(usuario__in=candidatas, bloqueado_hasta__gt=timezone.now()).exists()
+        if len(validas) > 1 and not bloqueada:
             raise ElegirEmpresa({'detail': 'Elige la empresa a la que quieres ingresar.', 'codigo': 'elegir_empresa',
                                  'empresas': [opcion_de(u) for u in validas]})
-        # Una sola (o ninguna) coincide: sigue el flujo normal, que cuenta intentos y bloquea.
+        # Una sola (o ninguna) coincide, o está bloqueada: sigue el flujo normal, que cuenta intentos y bloquea.
         return validas[0] if validas else candidatas[0]
 
     def buscar_usuario(self, attrs):
@@ -117,32 +129,39 @@ class AccesoCorreoSerializer(TokenObtainPairSerializer):
             raise AuthenticationFailed(MENSAJE)
         tokens = None
         bloqueo_confirmado = False
+        # B-01: los fallos cuentan para todas las cuentas de la persona, aunque la clave sea distinta en cada empresa.
+        persona = cuentas_de_persona(usuario)
+        # Cuentas donde calza la clave: podrá cambiar de empresa sin reingresar.
+        coinciden = [u.pk for u in persona if check_password(attrs['password'], u.password)]
         with transaction.atomic():
-            intentos, _ = IntentosAcceso.objects.select_for_update().get_or_create(usuario=usuario)
+            for cuenta in persona:
+                IntentosAcceso.objects.get_or_create(usuario=cuenta)
+            filas = list(IntentosAcceso.objects.select_for_update().filter(usuario__in=persona).order_by('usuario_id'))
             ahora = timezone.now()
-            if intentos.bloqueado_hasta and intentos.bloqueado_hasta > ahora:
-                clave_correcta = check_password(
-                    attrs['password'], usuario.password
-                )
-                bloqueo_confirmado = (
-                    usuario.is_active and clave_correcta
-                )
+            if any(f.bloqueado_hasta and f.bloqueado_hasta > ahora for f in filas):
+                bloqueo_confirmado = usuario.is_active and usuario.pk in coinciden
             else:
-                if intentos.bloqueado_hasta:
-                    intentos.fallidos = 0
-                    intentos.bloqueado_hasta = None
+                for f in filas:
+                    if f.bloqueado_hasta:
+                        f.fallidos, f.bloqueado_hasta = 0, None
                 try:
                     tokens = super().validate({
                         self.username_field: getattr(usuario, self.username_field),
                         'password': attrs['password'],
                     })
                 except AuthenticationFailed:
-                    intentos.fallidos += 1
-                    if intentos.fallidos >= LIMITE_INTENTOS:
-                        intentos.bloqueado_hasta = timezone.now() + DURACION_BLOQUEO
+                    for f in filas:
+                        f.fallidos, f.ultimo_fallo = f.fallidos + 1, ahora
+                    if any(f.fallidos >= LIMITE_INTENTOS for f in filas):
+                        for f in filas:
+                            f.bloqueado_hasta = ahora + DURACION_BLOQUEO
                 else:
-                    intentos.fallidos = 0
-                intentos.save(update_fields=['fallidos', 'bloqueado_hasta'])
+                    # Solo se reinician las cuentas donde calzó la clave: conocer la de una empresa no puede
+                    # servir para seguir probando claves en otra. Los fallos antiguos de las demás caducan.
+                    for f in filas:
+                        if f.usuario_id in coinciden or (f.ultimo_fallo and f.ultimo_fallo <= ahora - DURACION_BLOQUEO):
+                            f.fallidos = 0
+                IntentosAcceso.objects.bulk_update(filas, ['fallidos', 'bloqueado_hasta', 'ultimo_fallo'])
 
         if bloqueo_confirmado:
             _bitacora_acceso(usuario, 'BLOQUEO', self.context.get('request'))
@@ -155,11 +174,9 @@ class AccesoCorreoSerializer(TokenObtainPairSerializer):
             _bitacora_acceso(usuario, 'BLOQUEO' if bloqueo_confirmado else 'INGRESO_FALLIDO', self.context.get('request'))
             raise AuthenticationFailed(MENSAJE)
         _bitacora_acceso(usuario, 'INGRESO', self.context.get('request'))
-        # Cuentas de la misma persona (mismo correo y misma contraseña): podrá cambiar de empresa sin reingresar.
-        correo = correo_normalizado(attrs.get('email'))
-        ids = [usuario.pk]
-        if correo:
-            ids += [u.pk for u in cuentas_de_correo(correo) if check_password(attrs['password'], u.password)]
+        ids = [usuario.pk, *(coinciden if attrs.get('email') else [])]
+        # Django puede haber actualizado el hash al autenticar: el token lleva una marca de la contraseña vigente.
+        usuario.refresh_from_db(fields=['password'])
         refresh = agregar_cuentas(RefreshToken.for_user(usuario), ids)
         return {'refresh': str(refresh), 'access': str(refresh.access_token)}
 
@@ -180,8 +197,36 @@ class CambiarEmpresaView(APIView):
         return Response({'access': str(refresh.access_token), 'refresh': str(refresh)})
 
 
+class LimiteIngresosFallidos(SimpleRateThrottle):
+    """Frena la prueba masiva de claves desde una dirección. Solo cuenta los fallos: un turno completo que
+    ingresa a la vez desde la misma red no se ve afectado."""
+    scope = 'ingreso_fallido'
+
+    def get_rate(self):
+        return settings.LIMITE_INGRESOS_FALLIDOS
+
+    def get_cache_key(self, request, view):
+        return self.cache_format % {'scope': self.scope, 'ident': ip_cliente(request)}
+
+    def throttle_success(self):
+        return True
+
+    def anotar_fallo(self):
+        self.cache.set(self.key, [self.now, *self.history], self.duration)
+
+
 class AccesoCorreoView(TokenObtainPairView):
     serializer_class = AccesoCorreoSerializer
+
+    def post(self, request, *args, **kwargs):
+        limite = LimiteIngresosFallidos()
+        if not limite.allow_request(request, self):
+            self.throttled(request, limite.wait())
+        try:
+            return super().post(request, *args, **kwargs)
+        except AuthenticationFailed:
+            limite.anotar_fallo()
+            raise
 
 
 def _bitacora_acceso(usuario, accion, request=None):
@@ -193,6 +238,6 @@ def _bitacora_acceso(usuario, accion, request=None):
         Bitacora.objects.create(
             empresa=empresa_usuario(usuario), usuario=usuario,
             usuario_nombre=usuario.get_full_name().strip() or usuario.username, rol=CODIGO_ROL.get(rol_de(usuario), ''), accion=accion, objeto='sesion',
-            objeto_id=str(usuario.pk), ip=request.META.get('REMOTE_ADDR') if request else None)
+            objeto_id=str(usuario.pk), ip=ip_cliente(request) if request else None)
     except Exception:  # pragma: no cover
         pass

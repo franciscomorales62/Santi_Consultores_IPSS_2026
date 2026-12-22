@@ -31,6 +31,8 @@ export interface Usuario {
   debe_cambiar_clave?: boolean
   /** Empresas donde la misma persona tiene cuenta (mismo correo y clave): puede cambiar sin reingresar. */
   empresas_disponibles?: OpcionEmpresa[]
+  /** RNF_01: secreto de la cuenta para cifrar en el dispositivo los registros pendientes de envío. */
+  clave_local?: string
 }
 
 export type UsuarioInput = Required<Pick<Usuario, 'nombre' | 'correo' | 'rut' | 'rol' | 'empresa_id' | 'activo'>> & { servicio_id?: number | null }

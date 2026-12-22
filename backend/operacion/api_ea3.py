@@ -11,6 +11,7 @@ from usuarios.models import Documento
 from usuarios.permisos_empresa import GERENTE, PREVENCIONISTA, REVISOR, SUPER_ADMIN, SUPERVISOR, empresa_usuario
 
 from usuarios.permisos_empresa import TRABAJADOR
+from usuarios.red import ip_cliente
 
 from .api import CODIGO_ROL, empresa_permitida, empresas_visibles, error, fecha_o_nada, nombre_de, puede, rol_actual
 from .models import Bitacora, Formato, Observacion, Registro, Requisito, Servicio, TareaProgramada
@@ -31,7 +32,7 @@ def auditar(request, accion, objeto, objeto_id='', detalle='', empresa=None):
         Bitacora.objects.create(
             empresa=empresa, usuario=usuario, usuario_nombre=nombre_de(usuario) if usuario else 'anónimo',
             rol=CODIGO_ROL.get(rol_actual(usuario), '') if usuario else '', accion=accion, objeto=objeto,
-            objeto_id=str(objeto_id), detalle=str(detalle)[:2000], ip=request.META.get('REMOTE_ADDR'))
+            objeto_id=str(objeto_id), detalle=str(detalle)[:2000], ip=ip_cliente(request))
     except Exception:  # pragma: no cover - la auditoría no debe romper la operación
         pass
 

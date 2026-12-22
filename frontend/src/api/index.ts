@@ -26,6 +26,12 @@ export function guardarTokens(token: string, refresh?: string) {
   }
 }
 
+/** La sesión ya no se puede renovar: AuthProvider la cierra y lo informa en el ingreso. */
+export const EVENTO_SESION_VENCIDA = 'santiapp:sesion-vencida'
+function avisarVencida() {
+  window.dispatchEvent(new Event(EVENTO_SESION_VENCIDA))
+}
+
 function leerTokens() {
   try {
     const raw = sessionStorage.getItem(CLAVE_SESION)
@@ -41,7 +47,7 @@ function leerTokens() {
 const usarMock = import.meta.env.VITE_USE_MOCK !== 'false'
 const baseUrl = import.meta.env.VITE_API_URL ?? '/api'
 
-export const api: ApiService = usarMock ? crearMockApi() : crearHttpApi(baseUrl, { leer: leerTokens, guardar: guardarTokens })
+export const api: ApiService = usarMock ? crearMockApi() : crearHttpApi(baseUrl, { leer: leerTokens, guardar: guardarTokens, vencida: avisarVencida })
 export const MODO_DEMO = usarMock
 export type { ApiService } from './types'
 export { ApiError } from './types'

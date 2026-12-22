@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.1** (29-11-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.2** (22-12-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -115,15 +115,19 @@ El frontend ya aplica estas reglas para dar una buena experiencia, pero **se pue
                "telefono": "", "activa": true, "fecha_creacion": "..." } }
 ```
 
-**`POST /api/auth/refresh/`** `{ "refresh" }` → `{ "access", "refresh" }`.
+**`POST /api/auth/refresh/`** `{ "refresh" }` → `{ "access", "refresh" }`. Cada refresh sirve una sola vez; responde `401` si ya se usó, si se cerró la sesión o si cambió la contraseña.
+
+**`POST /api/auth/salir/`** `{ "refresh" }` → `204`. Cierra la sesión en el servidor.
+
+Tras 5 claves erróneas se bloquean por 15 minutos todas las cuentas de la persona (`401`, `codigo: "cuenta_bloqueada"`). Demasiados fallos desde una misma dirección responden `429`.
 **`POST /api/auth/cambiar-empresa/`** `{ "seleccion" }` → `{ "access", "refresh" }` de la cuenta de esa empresa, sin pedir la contraseña. Solo se permite hacia las cuentas que se verificaron con la contraseña al iniciar sesión (viajan en el token, claim `cuentas`); si no, `401`.
-`/api/auth/yo/` incluye `empresas_disponibles: [{ "seleccion", "empresa", "rut", "actual" }]` para el selector "Cambiar empresa" del menú.
+`/api/auth/yo/` incluye `empresas_disponibles: [{ "seleccion", "empresa", "rut", "actual" }]` para el selector "Cambiar empresa" del menú, y `clave_local`, con la que el navegador cifra los registros pendientes de envío.
 
 **Una persona, una contraseña.** Internamente cada empresa tiene su cuenta (aislamiento RNF_02), pero al cambiar la contraseña se actualizan todas las cuentas de esa persona (mismo correo) que tenían la misma clave.
 **`GET /api/auth/sesion/`** → secciones visibles por rol (usado por la versión anterior del frontend).
 
 **Clave inicial.** Un usuario creado sin contraseña queda con la clave `1234` y `debe_cambiar_clave: true`. El frontend lo envía a la pantalla "Elige tu contraseña" antes de cualquier otra.
-**`POST /api/auth/cambiar-clave/`** `{ "clave_actual", "clave_nueva" }` → `204`. La nueva debe cumplir RNF_04 (8 caracteres, letras y números, no común) y ser distinta de `1234`.
+**`POST /api/auth/cambiar-clave/`** `{ "clave_actual", "clave_nueva" }` → `{ "access", "refresh" }`. Cierra las demás sesiones de la cuenta; la actual sigue con los tokens nuevos. Mientras la clave inicial esté pendiente, el resto de la API responde `403` con `codigo: "cambiar_clave"`. La nueva debe cumplir RNF_04 (8 caracteres, letras y números, no común) y ser distinta de `1234`.
 
 **Recuperación:** `POST /api/auth/recuperar/` `{ "email" }` → responde igual exista o no la cuenta; `verificar-restablecimiento/` y `restablecer/` completan el flujo por correo.
 
@@ -309,5 +313,6 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 | 1.0 | 15-11-2026 | Primera versión: autenticación, clientes, nómina, carpetas, documentos, formatos con versiones y registros con validación. |
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
+| 2.2 | 22-12-2026 | `cambiar-clave` devuelve tokens nuevos en vez de `204`; clave inicial exigida en toda la API; `clave_local` en `/auth/yo/`; `POST /api/registros/` responde `409` si `usuario_id` es de otra cuenta; bloqueo por persona y límite de fallos por dirección. |
 | 2.1 | 29-11-2026 | Ingreso solo con correo y contraseña; si la persona está en varias empresas, `409` con la lista para elegir. `POST /api/auth/cambiar-empresa/` y `empresas_disponibles` en `/auth/yo/`. El RUT de empresa ya no se escribe al iniciar sesión. |
 | 2.0 | 29-11-2026 | Contrato implementado en el backend (repositorio SantiApp-final) y verificado de punta a punta. Autenticación JWT con `/auth/yo/`, renovación y clave inicial `1234` con cambio obligatorio; nombres de campos de Django en empresas y usuarios (traducidos por el adaptador); roles de la pauta; app `operacion` con carpetas, documentos, formatos, registros, servicios y nómina; carga masiva en multipart. |

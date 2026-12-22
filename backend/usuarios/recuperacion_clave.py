@@ -16,7 +16,8 @@ from rest_framework.response import Response
 from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.views import APIView
 
-from .acceso_correo import AccesoCorreoSerializer
+from .acceso_correo import AccesoCorreoSerializer, _bitacora_acceso
+from .models import ClaveInicial
 
 AVISO = 'Si los datos coinciden con una cuenta habilitada, recibirás un enlace por correo.'
 ENLACE_INVALIDO = 'El enlace es inválido o venció. Solicita uno nuevo.'
@@ -203,4 +204,7 @@ class CambiarClaveView(APIView):
                 raise serializers.ValidationError({'password': error.messages}) from error
             cuenta.set_password(clave)
             cuenta.save(update_fields=['password'])
+            # Ya eligió una contraseña propia: no debe volver a cambiarla al ingresar.
+            ClaveInicial.objects.filter(usuario=cuenta).delete()
+        _bitacora_acceso(cuenta, 'RESTABLECER_CLAVE', request)
         return Response({'detail': 'Contraseña actualizada.'})

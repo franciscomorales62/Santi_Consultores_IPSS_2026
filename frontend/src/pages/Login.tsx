@@ -19,7 +19,7 @@ const CUENTAS_DEMO = [
 
 /** RF_01: inicio de sesión. */
 export function Login() {
-  const { usuario, iniciarSesion, eligiendoEmpresa } = useAuth()
+  const { usuario, iniciarSesion, eligiendoEmpresa, motivoCierre } = useAuth()
   const navigate = useNavigate()
   const [correo, setCorreo] = useState('')
   const [clave, setClave] = useState('')
@@ -97,6 +97,7 @@ export function Login() {
         </label>
         <Link to="/recuperar" className="enlace derecha">¿Olvidaste tu contraseña?</Link>
 
+        {motivoCierre && !error && <p className="aviso aviso-ok" role="status">{motivoCierre}</p>}
         {error && <p className="error sacudir" role="alert" key={error}>{error}</p>}
         <button className="btn btn-cta" type="submit" disabled={enviando}>
           {enviando ? <><span className="spinner" aria-hidden /> Ingresando…</> : <>Ingresar <Flecha /></>}

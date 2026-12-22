@@ -84,7 +84,14 @@ class YoView(APIView):
             'empresas_disponibles': empresas_disponibles(request),
             # H-03: faenas asignadas (la primera es la de trabajo por defecto).
             **faenas_de(cuenta),
+            # RNF_01: protege los registros pendientes en el dispositivo; solo se entrega con la sesión iniciada.
+            'clave_local': clave_local(cuenta),
         })
+
+
+def clave_local(cuenta):
+    from django.utils.crypto import salted_hmac
+    return salted_hmac('santiapp.cola.v1', str(cuenta.pk), algorithm='sha256').hexdigest()
 
 
 def faenas_de(cuenta):

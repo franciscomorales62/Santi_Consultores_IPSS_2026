@@ -12,6 +12,8 @@ import { dibujarFirma } from './firma'
 import { ingresar } from './login'
 import { renderApp } from './renderApp'
 
+const autor = { id: 3, clave_local: 'secreto-del-supervisor' }
+
 afterEach(() => localStorage.clear())
 
 describe('RF_10 · firma dibujada en canvas', () => {
@@ -64,22 +66,22 @@ describe('RF_16 · cola sin conexión', () => {
     const crear = vi.spyOn(api, 'crearRegistro')
     const formato = (await api.listarFormatos()).find((f) => f.codigo === 'SC-OPE-RDA-01')!
     await encolar({ formato_id: formato.id, codigo: formato.codigo, version: 99, empresa_id: 1, servicio_id: 1,
-      usuario_id: 3, valores: {}, automaticos: { fecha: '2026-12-20', hora: '08:00', usuario: 'S', dispositivo: 'm', version_formato: 1, gps: null } })
-    expect((await listarPendientes())[0].estado).toBe('PENDIENTE')
-    expect((await listarPendientes())[0].id_cliente).toBeTruthy()
-    await sincronizar(api)
+      usuario_id: 3, valores: {}, automaticos: { fecha: '2026-12-20', hora: '08:00', usuario: 'S', dispositivo: 'm', version_formato: 1, gps: null } }, autor)
+    expect((await listarPendientes(autor))[0].estado).toBe('PENDIENTE')
+    expect((await listarPendientes(autor))[0].id_cliente).toBeTruthy()
+    await sincronizar(api, autor)
     expect(crear).toHaveBeenCalledOnce()
     // Versión inexistente: el servidor lo rechaza y queda marcado con error (no se pierde ni se reintenta en bucle).
-    expect((await listarPendientes())[0].estado).toBe('ERROR')
+    expect((await listarPendientes(autor))[0].estado).toBe('ERROR')
   })
 
   it('un error de red deja el registro pendiente', async () => {
     const api = crearMockApi(0)
     vi.spyOn(api, 'crearRegistro').mockRejectedValue(new TypeError('Failed to fetch'))
     await encolar({ formato_id: 1, codigo: 'X', version: 1, empresa_id: 1, servicio_id: 1, usuario_id: 3, valores: {},
-      automaticos: { fecha: '2026-12-20', hora: '08:00', usuario: 'S', dispositivo: 'm', version_formato: 1, gps: null } })
-    expect(await sincronizar(api)).toBe(0)
-    expect((await listarPendientes())[0].estado).toBe('PENDIENTE')
+      automaticos: { fecha: '2026-12-20', hora: '08:00', usuario: 'S', dispositivo: 'm', version_formato: 1, gps: null } }, autor)
+    expect(await sincronizar(api, autor)).toBe(0)
+    expect((await listarPendientes(autor))[0].estado).toBe('PENDIENTE')
   })
 })
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useApi } from '../api/ApiContext'
-import { alCambiarCola, listarPendientes, sincronizar } from '../utils/colaSinConexion'
+import { alCambiarCola, contarPendientes, sincronizar } from '../utils/colaSinConexion'
 import { LogoMarca } from './Iconos'
 import { useAuth, useUsuario } from '../auth/AuthContext'
 import { NOMBRE_ROL, puedeVer, seccionInicial, type Seccion } from '../auth/permissions'
@@ -25,19 +25,23 @@ const MENU: { seccion: Seccion; ruta: string; texto: string }[] = [
 /** RF_16: muestra los registros guardados sin conexión y los envía al volver la señal. */
 function IndicadorCola() {
   const api = useApi()
+  const usuario = useUsuario()
   const [pendientes, setPendientes] = useState(0)
   const [enLinea, setEnLinea] = useState(typeof navigator === 'undefined' ? true : navigator.onLine !== false)
   useEffect(() => {
-    const contar = () => { listarPendientes().then((l) => setPendientes(l.length)).catch(() => undefined) }
-    const alVolver = () => { setEnLinea(true); sincronizar(api).finally(contar) }
+    // B-06: solo se cuentan y se envían los registros de quien tiene la sesión abierta.
+    let vigente = true
+    const contar = () => { contarPendientes(usuario).then((n) => { if (vigente) setPendientes(n) }).catch(() => undefined) }
+    const enviar = () => { sincronizar(api, usuario, () => vigente).finally(contar) }
+    const alVolver = () => { setEnLinea(true); enviar() }
     const alPerder = () => setEnLinea(false)
     contar()
-    if (navigator.onLine !== false) sincronizar(api).finally(contar)
+    if (navigator.onLine !== false) enviar()
     const quitar = alCambiarCola(contar)
     window.addEventListener('online', alVolver)
     window.addEventListener('offline', alPerder)
-    return () => { quitar(); window.removeEventListener('online', alVolver); window.removeEventListener('offline', alPerder) }
-  }, [api])
+    return () => { vigente = false; quitar(); window.removeEventListener('online', alVolver); window.removeEventListener('offline', alPerder) }
+  }, [api, usuario])
   if (enLinea && pendientes === 0) return null
   return (
     <span className="chip-cola" role="status" title="Registros guardados en este dispositivo">

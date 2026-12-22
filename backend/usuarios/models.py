@@ -74,6 +74,7 @@ class IntentosAcceso(models.Model):
     usuario = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     fallidos = models.PositiveSmallIntegerField(default=0)
     bloqueado_hasta = models.DateTimeField(null=True, blank=True)
+    ultimo_fallo = models.DateTimeField(null=True, blank=True)
 
 
 class Departamento(models.Model):

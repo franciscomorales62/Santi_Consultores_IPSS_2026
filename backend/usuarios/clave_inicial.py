@@ -2,7 +2,7 @@
 
 El administrador crea la cuenta sin contraseña: queda con CLAVE_INICIAL y una marca
 ClaveInicial. Mientras exista la marca, /auth/sesion/ responde debe_cambiar_clave=true y el
-frontend obliga a elegir una nueva, que sí debe cumplir la política de claves (RNF_04).
+API rechaza las demás operaciones (usuarios/autenticacion.py) hasta elegir una nueva, que sí debe cumplir la política de claves (RNF_04).
 """
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as ErrorDjango
@@ -37,7 +37,9 @@ class CambiarClaveView(APIView):
     def post(self, request):
         datos = CambiarClaveSerializer(data=request.data, context={'request': request})
         datos.is_valid(raise_exception=True)
-        from .acceso_correo import cuentas_de_correo
+        from rest_framework_simplejwt.tokens import RefreshToken
+
+        from .acceso_correo import _bitacora_acceso, agregar_cuentas, cuentas_de_correo
         from .models import ClaveInicial
         # Una persona = una contraseña: se actualizan también sus cuentas en otras empresas con la misma clave.
         vinculo = getattr(request.user, 'vinculo_empresa', None)
@@ -50,4 +52,9 @@ class CambiarClaveView(APIView):
             u.set_password(datos.validated_data['clave_nueva'])
             u.save(update_fields=['password'])
         ClaveInicial.objects.filter(usuario__in=cuentas.values()).delete()
-        return Response(status=204)
+        for u in cuentas.values():
+            _bitacora_acceso(u, 'CAMBIAR_CLAVE', request)
+        # Cambiar la clave cierra todas las sesiones; esta continúa con tokens nuevos.
+        anteriores = (request.auth or {}).get('cuentas', []) if hasattr(request.auth, 'get') else []
+        refresh = agregar_cuentas(RefreshToken.for_user(cuentas[request.user.pk]), [*cuentas, *anteriores])
+        return Response({'access': str(refresh.access_token), 'refresh': str(refresh)})

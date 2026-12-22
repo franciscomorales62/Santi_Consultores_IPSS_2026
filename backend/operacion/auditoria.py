@@ -36,4 +36,7 @@ class AuditoriaMiddleware:
         accion = ACCION[request.method]
         if objeto == 'formato' and request.path.rstrip('/').endswith(('versiones', 'estado')):
             accion = 'VERSIONAR' if request.path.rstrip('/').endswith('versiones') else 'CAMBIAR_ESTADO'
-        auditar(request, accion, objeto, objeto_id or '', request.path)
+        # La vista puede precisar qué cambió (por ejemplo, el rol anterior y el nuevo).
+        datos = {'accion': accion, 'objeto_id': objeto_id or '', 'detalle': request.path, 'empresa': None,
+                 **getattr(request, 'auditoria', {})}
+        auditar(request, datos['accion'], objeto, datos['objeto_id'], datos['detalle'], datos['empresa'])

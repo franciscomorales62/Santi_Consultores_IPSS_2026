@@ -72,7 +72,8 @@ class BloqueoRF01Tests(APITestCase):
         self.assertEqual(datos.fallidos, 1)
         self.assertIsNone(datos.bloqueado_hasta)
 
-    def test_el_bloqueo_no_afecta_el_mismo_correo_en_otra_empresa(self):
+    def test_el_bloqueo_alcanza_todas_las_cuentas_de_la_persona(self):
+        """B-01: antes cada cuenta tenía su propio contador y la segunda permitía probar claves sin límite."""
         User = get_user_model()
         a = Empresa.objects.create(razon_social='Cliente A', rut='12345678-5', contacto='A')
         b = Empresa.objects.create(razon_social='Cliente B', rut='11111111-1', contacto='B')
@@ -86,7 +87,7 @@ class BloqueoRF01Tests(APITestCase):
         for _ in range(5):
             self.comprobar_rechazo(self.entrar('incorrecta', por_correo=True, rut_empresa=a.rut))
         respuesta = self.entrar(self.clave, por_correo=True, rut_empresa=b.rut)
-        self.assertEqual(respuesta.status_code, 200, respuesta.data)
+        self.comprobar_bloqueo(respuesta)
         self.comprobar_bloqueo(self.entrar(self.clave))
 
     def test_identidad_inexistente_no_genera_contador(self):

@@ -140,13 +140,20 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 # Autenticacion API SantiApp
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': [
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
+        # B-05: rechaza las operaciones mientras la cuenta tenga la clave inicial.
+        'usuarios.autenticacion.SesionAutenticacion',
         'rest_framework.authentication.SessionAuthentication',
     ],
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.IsAuthenticated',
     ],
+    # Proxies de confianza delante de Django (1 = nginx). Define la IP real para el límite de ingresos y la bitácora.
+    'NUM_PROXIES': int(os.environ.get('DJANGO_PROXIES', '1')),
 }
+
+# RF_01: ingresos fallidos permitidos por dirección IP y por proceso (además del bloqueo por cuenta).
+LIMITE_INGRESOS_FALLIDOS = os.environ.get('SANTIAPP_LIMITE_INGRESOS', '30/min')
+TEST_RUNNER = 'config.pruebas.EjecutorPruebas'
 
 # RNF_04 - Duracion de la sesion
 # El token de acceso dura 15 minutos y se renueva con el token de refresco.
@@ -158,6 +165,9 @@ SIMPLE_JWT = {
     'ROTATE_REFRESH_TOKENS': True,
     # H-19: el refresh usado o cerrado con "Salir" queda en lista negra.
     'BLACKLIST_AFTER_ROTATION': True,
+    # B-05: el token incluye una marca de la contraseña; al cambiarla se cierran las sesiones abiertas.
+    'CHECK_REVOKE_TOKEN': True,
+    'TOKEN_REFRESH_SERIALIZER': 'usuarios.autenticacion.RenovarSerializer',
 }
 
 # H-18 / RNF_01: con HTTPS detrás del proxy (Caddy o nginx con certificado), activar DJANGO_HTTPS=true.

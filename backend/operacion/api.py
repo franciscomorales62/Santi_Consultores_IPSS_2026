@@ -594,6 +594,9 @@ class RegistrosView(APIView):
         usuario = request.user
         if not puede(usuario, SUPER_ADMIN, GERENTE, SUPERVISOR, PREVENCIONISTA):
             error('Tu rol no puede llenar formatos', 403)
+        if d.get('usuario_id') and str(d['usuario_id']) != str(usuario.pk):
+            # B-06: un registro pendiente en el dispositivo no puede quedar a nombre de quien abrió sesión después.
+            raise Conflicto('Este registro lo llenó otra cuenta. Debe enviarlo su autor.')
         empresa = empresa_permitida(usuario, d.get('empresa_id'))
         id_cliente = str(d.get('id_cliente') or '').strip()[:40] or None
         if id_cliente:
