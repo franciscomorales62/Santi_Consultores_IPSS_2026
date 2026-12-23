@@ -36,7 +36,7 @@ La columna "Prueba" indica dónde está la evidencia: `u/` = `backend/usuarios/`
 
 | ID | Estado | Medición | Qué falta para cerrarlo |
 |---|---|---|---|
-| RNF_01 Cifrado y credenciales | **Parcial** | HTTPS probado con un certificado local. Claves de usuarios con hash. [Sin secretos en el repositorio](../docs/pruebas/evidencias/busqueda_de_claves.md) | Certificado en el dominio real y su diagnóstico TLS. Activar el cifrado del disco del servidor: la base y los documentos se guardan sin cifrar |
+| RNF_01 Cifrado y credenciales | **Parcial** | HTTPS con certificado de Let's Encrypt en un VPS de prueba; TLS 1.0 y 1.1 rechazados. Claves de usuarios con hash. [Sin secretos en el repositorio](../docs/pruebas/evidencias/busqueda_de_claves.md) | Activar el cifrado del disco del servidor: la base y los documentos se guardan sin cifrar |
 | RNF_02 Aislamiento | **Cumplido** | 27 intentos cruzados, 0 accesos (meta: 20 casos o más) | — |
 | RNF_03 Integridad | **Cumplido** | Detecta cambios en respuestas, firmas, autor, faena, fecha y validación | — |
 | RNF_04 Claves y sesiones | **Cumplido** | Rechaza las claves que no cumplen; cierra a los 30 minutos sin actividad | — |

@@ -345,3 +345,6 @@ Total: 323 pruebas, todas correctas.
 Pruebas del frontend: npx vitest run --coverage
  Test Files  24 passed (24)
       Tests  246 passed (246)
+
+Actualización del 23-12-2026: se agregó 1 prueba (HttpsTests.test_la_demo_publicada_exige_una_clave_propia).
+Se repitieron los 7 grupos: 324 pruebas del backend, todas correctas.

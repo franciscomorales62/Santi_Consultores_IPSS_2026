@@ -10,7 +10,7 @@ El desarrollo está terminado. **14 de 16 requerimientos funcionales y 4 de 10 n
 
 | Prueba | Resultado | Evidencia |
 |---|---|---|
-| Backend (Django y PostgreSQL) | 323 de 323 · 96 % de cobertura | `pruebas/evidencias/ejecucion_pruebas.txt`, `reporte_cobertura.txt` |
+| Backend (Django y PostgreSQL) | 324 de 324 · 96 % de cobertura | `pruebas/evidencias/ejecucion_pruebas.txt`, `reporte_cobertura.txt` |
 | Frontend (Vitest) | 246 de 246 · 88 % de las líneas | Los mismos archivos |
 | Punta a punta en Edge, Firefox y WebKit | 38 de 38 en cada uno | [compatibilidad.md](pruebas/compatibilidad.md) |
 | 50 usuarios a la vez | 95 % de las páginas en 1,05 s | [carga_50_usuarios.md](pruebas/evidencias/carga_50_usuarios.md) |
@@ -27,7 +27,7 @@ La carga y la restauración se midieron en un equipo local.
 | Contenido de 16 formatos y preguntas de inspección | RF_08 | Clienta | [Fichas](para_completar/formatos_por_completar.docx) |
 | Lista de la base legal común | RF_07 | Clienta | Última página de las fichas |
 | Cuenta de correo para avisos y recuperación de clave | RF_07, RF_01 | Equipo | Variables en `.env.example` |
-| Dominio, certificado y cifrado del disco | RNF_01 | Equipo, en el servidor | `compose.https.yml` y [README](../README.md#publicar) |
+| Cifrado del disco del servidor | RNF_01 | Equipo, en el servidor | — |
 | Respaldo diario, copia externa y monitoreo | RNF_06 | Equipo, en el servidor | `scripts/respaldo.sh` |
 | Repetir la prueba de carga | RNF_05 | Equipo, en el servidor | `pruebas/carga/k6_50_usuarios.js` |
 | Sesión con 5 personas | RNF_07 | Equipo | [Guion](para_completar/usabilidad_guion.md) y [planilla](para_completar/usabilidad_tiempos_y_sus.xlsx) |

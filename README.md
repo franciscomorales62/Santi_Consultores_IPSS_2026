@@ -33,6 +33,15 @@ Abrir http://localhost:5173. Para publicar en un servidor, ver [Publicar](#publi
    `docker compose -f compose.produccion.yml -f compose.https.yml exec backend python manage.py cargar_formatos`
 4. Crear la carpeta con `mkdir -p respaldos` y programar el respaldo diario con cron: `15 3 * * * cd /opt/santiapp && ./scripts/respaldo.sh >> respaldos/respaldo.log 2>&1`
 
+**Si el servidor ya usa Traefik (por ejemplo, con Dokploy),** los puertos 80 y 443 están ocupados: usar `compose.traefik.yml` en vez de `compose.https.yml`. Con estas líneas en `.env` basta `docker compose up -d --build`:
+
+```
+COMPOSE_PROJECT_NAME=santiapp-demo
+COMPOSE_FILE=compose.produccion.yml:compose.traefik.yml
+```
+
+**Demostración en un servidor:** definir `SANTIAPP_CLAVE_DEMO` en `.env` y ejecutar `docker compose exec backend python manage.py cargar_demo`. Carga solo datos ficticios.
+
 Sin certificado (solo pruebas en una red interna): `docker compose -f compose.produccion.yml up -d --build`, en el puerto 80. No permite abrir la app sin señal.
 
 Para restaurar: `./scripts/restaurar.sh respaldos/bd_….dump respaldos/documentos_….tgz`. Reemplaza los datos actuales y pide confirmación.
@@ -41,7 +50,7 @@ Sin backend, el frontend también funciona solo con datos de prueba: `cd fronten
 
 ## Cuentas de demostración (datos ficticios)
 
-Contraseña: la de `CLAVE_DEMO` en `backend/usuarios/management/commands/cargar_demo.py`.
+Contraseña en un equipo local: la de `CLAVE_DEMO` en `backend/usuarios/management/commands/cargar_demo.py`. En un servidor: la que se definió en `SANTIAPP_CLAVE_DEMO`.
 
 Se ingresa solo con correo y contraseña.
 
@@ -62,7 +71,7 @@ Se ingresa solo con correo y contraseña.
 ## Pruebas
 
 ```bash
-cd backend && python manage.py test usuarios operacion     # 323 pruebas · cobertura 96 %
+cd backend && python manage.py test usuarios operacion     # 324 pruebas · cobertura 96 %
 cd frontend && npm test                                    # 246 pruebas · 88 % de las líneas
 ```
 

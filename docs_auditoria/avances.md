@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Fecha** | 22-12-2026 |
-| **Rama** | `cierre-final` (sin push; `main` no se ha tocado) |
+| **Rama** | `cierre-final` (`main` no se ha tocado) |
 | **Punto de partida** | commit `ad5f58c` |
 | **Etapa 1** | commit `89e1d5e` |
 | **Etapa 2** | commit `f7ddc85` |
@@ -12,7 +12,8 @@
 | **Etapa 5** | commit `29927be` |
 | **Etapa 6** | commit `90d2010` |
 | **Etapa 7** | commit `39f58c6` |
-| **Etapa 8** | commit `feat: etapa 8 de la hoja de ruta` |
+| **Etapa 8** | commit `c7118b5` |
+| **Publicación de prueba** | commit `749c8b4` |
 | **Pendiente** | Nada en la [hoja de ruta](HOJA_DE_RUTA.md). Lo que depende del servidor, la clienta o personas está en el [cierre](../docs/CIERRE_EA3.md#pendiente) |
 
 Bitácora resumida de lo trabajado en el código: qué cambió, qué mejoró y qué se eliminó. Se agrega una sección al terminar cada etapa. Los códigos `B-xx` corresponden a los hallazgos del [informe de brechas](INFORME_BRECHAS_2.md).
@@ -378,6 +379,21 @@ Sin migraciones ni cambios en las pantallas.
 
 - WebKit no es Safari en un iPhone; faltan los dispositivos reales.
 - Abrir la app cerrada y sin señal se probó solo en Edge.
+
+---
+
+## Publicación de prueba en un VPS
+
+Fecha: 23-12-2026. Ubuntu 24.04 con Dokploy, 2 núcleos y 8 GB de memoria. Solo datos ficticios.
+
+| Tema | Antes | Ahora | Archivo principal |
+|---|---|---|---|
+| **Traefik** | Solo se podía publicar con Caddy, que choca con el proxy de Dokploy | Se publica detrás de Traefik, sin cambiar la configuración de Dokploy | `compose.traefik.yml` |
+| **RNF_01** Cuentas de demostración | Usaban siempre la contraseña escrita en el repositorio, que es público | Con HTTPS, `cargar_demo` exige `SANTIAPP_CLAVE_DEMO` | `cargar_demo.py` |
+
+**Comprobado:** certificado de Let's Encrypt, redirección a HTTPS, rechazo de TLS 1.0 y 1.1, API cerrada sin sesión, consultas de las 8 cuentas según su rol y, en Edge, apertura sin conexión. Backend: 324 de 324 pruebas.
+
+**Sin comprobar en el VPS:** el ingreso con contraseña, llenar y firmar un registro, y la carga con 50 usuarios.
 
 ---
 
