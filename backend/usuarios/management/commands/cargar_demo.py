@@ -4,10 +4,15 @@ Uso: python manage.py cargar_demo
 
 Es idempotente: si los datos ya existen, los actualiza y restablece la
 contrasena de demostracion. Todos los datos son ficticios.
+
+La contrasena de ejemplo es publica (esta en el repositorio). En un servidor hay que definir
+otra con SANTIAPP_CLAVE_DEMO; con HTTPS activo es obligatorio.
 """
+import os
+
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from usuarios.models import Carpeta, Departamento, Empresa
@@ -49,6 +54,10 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **options):
+        clave = os.environ.get('SANTIAPP_CLAVE_DEMO') or CLAVE_DEMO
+        if clave == CLAVE_DEMO and os.environ.get('DJANGO_HTTPS', 'false').lower() == 'true':
+            raise CommandError('Define SANTIAPP_CLAVE_DEMO en .env: la contrasena de ejemplo es publica.')
+
         empresas = []
         for datos in EMPRESAS:
             empresa, _ = Empresa.objects.update_or_create(
@@ -65,7 +74,7 @@ class Command(BaseCommand):
             cuenta, _ = usuarios.get_or_create(username=usuario)
             cuenta.first_name, cuenta.last_name, cuenta.email = nombre, apellido, correo
             cuenta.is_active = True
-            cuenta.set_password(CLAVE_DEMO)
+            cuenta.set_password(clave)
             cuenta.save()
             cuenta.groups.set([Group.objects.get_or_create(name=rol)[0]])
             if indice is not None:

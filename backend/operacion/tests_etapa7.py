@@ -4,17 +4,19 @@ import subprocess
 import sys
 import traceback
 from io import StringIO
+from unittest.mock import patch
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.core.management import call_command
+from django.core.management import CommandError, call_command
 from django.db import connection, transaction
 from django.test import TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import URLPattern, get_resolver
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from usuarios.management.commands.cargar_demo import CLAVE_DEMO
 from usuarios.models import Documento, Empresa
 
 from .api import carpeta_de_empresa
@@ -250,3 +252,16 @@ class HttpsTests(TestCase):
         self.assertNotEqual(mala.returncode, 0)
         self.assertIn('DJANGO_SECRET_KEY', mala.stderr)
         self.assertEqual(cargar('otra-clave-propia-0123456789').returncode, 0)
+
+    def test_la_demo_publicada_exige_una_clave_propia(self):
+        """RNF_01: la contraseña de las cuentas ficticias está en el repositorio."""
+        usuarios = get_user_model().objects
+        with patch.dict(os.environ, {'DJANGO_HTTPS': 'true', 'SANTIAPP_CLAVE_DEMO': ''}):
+            with self.assertRaisesMessage(CommandError, 'SANTIAPP_CLAVE_DEMO'):
+                call_command('cargar_demo', stdout=StringIO())
+        self.assertFalse(usuarios.filter(username='admin_santi').exists())
+        with patch.dict(os.environ, {'DJANGO_HTTPS': 'true', 'SANTIAPP_CLAVE_DEMO': 'Otra-Clave-77'}):
+            call_command('cargar_demo', stdout=StringIO())
+        cuenta = usuarios.get(username='admin_santi')
+        self.assertTrue(cuenta.check_password('Otra-Clave-77'))
+        self.assertFalse(cuenta.check_password(CLAVE_DEMO))

@@ -1,0 +1,37 @@
+# Publicación con certificado en un servidor que ya tiene Traefik, por ejemplo con Dokploy (RNF_01).
+# Reemplaza a compose.https.yml: Traefik ya ocupa los puertos 80 y 443. Se usa junto con compose.produccion.yml:
+#   1. En .env:  SANTIAPP_DOMINIO=santiapp.ejemplo.cl
+#   2. docker compose -p santiapp-demo -f compose.produccion.yml -f compose.traefik.yml up -d --build
+# Requiere la red "dokploy-network" y un certResolver llamado "letsencrypt", como los crea Dokploy.
+services:
+  # Solo se entra por Traefik.
+  frontend:
+    ports: !reset []
+    networks:
+      - default
+      - dokploy-network
+    labels:
+      - traefik.enable=true
+      - traefik.docker.network=dokploy-network
+      - traefik.http.services.santiapp-demo.loadbalancer.server.port=80
+      - traefik.http.routers.santiapp-demo.rule=Host(`${SANTIAPP_DOMINIO:?Falta SANTIAPP_DOMINIO en .env}`)
+      - traefik.http.routers.santiapp-demo.entrypoints=websecure
+      - traefik.http.routers.santiapp-demo.tls.certresolver=letsencrypt
+      - traefik.http.routers.santiapp-demo.middlewares=santiapp-demo-hsts
+      - traefik.http.middlewares.santiapp-demo-hsts.headers.stsSeconds=31536000
+      - traefik.http.routers.santiapp-demo-http.rule=Host(`${SANTIAPP_DOMINIO}`)
+      - traefik.http.routers.santiapp-demo-http.entrypoints=web
+      - traefik.http.routers.santiapp-demo-http.middlewares=santiapp-demo-https
+      - traefik.http.middlewares.santiapp-demo-https.redirectscheme.scheme=https
+      - traefik.http.middlewares.santiapp-demo-https.redirectscheme.permanent=true
+
+  backend:
+    environment:
+      DJANGO_HTTPS: "true"
+      DJANGO_PROXIES: "2"
+      DJANGO_ALLOWED_HOSTS: ${SANTIAPP_DOMINIO}
+      SANTIAPP_PUBLIC_URL: https://${SANTIAPP_DOMINIO}/
+
+networks:
+  dokploy-network:
+    external: true
