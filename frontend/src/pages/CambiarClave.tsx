@@ -27,7 +27,7 @@ export function CambiarClave() {
     if (nueva !== repetir) return setError('Las contraseñas no coinciden')
     setEnviando(true)
     try {
-      claveCambiada(await api.cambiarClave(actual, nueva))
+      claveCambiada(await api.cambiarClave(actual, nueva), nueva)
       navigate(`/${seccionInicial(usuario!.rol)}`, { replace: true })
     } catch (err) {
       setError((err as Error).message)

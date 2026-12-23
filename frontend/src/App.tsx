@@ -16,6 +16,7 @@ import { CambiarClave } from './pages/CambiarClave'
 import { ElegirEmpresa } from './pages/ElegirEmpresa'
 import { Registros } from './pages/Registros'
 import { Capacitaciones } from './pages/Capacitaciones'
+import { Pendientes } from './pages/Pendientes'
 import { Tareas } from './pages/Tareas'
 import { Usuarios } from './pages/Usuarios'
 
@@ -42,6 +43,7 @@ export function AppRoutes() {
         <Route path="/formatos/:id" element={<RutaProtegida seccion="formatos"><ConstructorFormato /></RutaProtegida>} />
         <Route path="/registros" element={<RutaProtegida seccion="registros"><Registros /></RutaProtegida>} />
         <Route path="/registros/negativa" element={<RutaProtegida seccion="registros"><LlenarFormato codigo={CODIGO_NEGATIVA} /></RutaProtegida>} />
+        <Route path="/pendientes" element={<RutaProtegida seccion="registros"><Pendientes /></RutaProtegida>} />
         <Route path="/capacitaciones" element={<RutaProtegida seccion="capacitaciones"><Capacitaciones /></RutaProtegida>} />
         <Route path="/dashboard" element={<RutaProtegida seccion="dashboard"><Dashboard /></RutaProtegida>} />
         <Route path="/empresas" element={<RutaProtegida seccion="empresas"><Empresas /></RutaProtegida>} />

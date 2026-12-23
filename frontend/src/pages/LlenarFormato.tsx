@@ -2,7 +2,7 @@ import { useCallback, useState, type FormEvent } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ApiError } from '../api/types'
 import { useApi } from '../api/ApiContext'
-import { useUsuario } from '../auth/AuthContext'
+import { useAuth, useUsuario } from '../auth/AuthContext'
 import { FormularioFormato } from '../components/FormularioFormato'
 import { useCarga } from '../hooks/useCarga'
 import type { Campo, Capacitacion, DatosAutomaticos, Formato, Registro, RegistroDetalle, Servicio, Trabajador, ValorCampo } from '../types'
@@ -10,6 +10,7 @@ import { conCapacitacion, pideCapacitacion } from '../utils/capacitacion'
 import { versionActual } from '../utils/constructor'
 import { horaActual, hoyIso } from '../utils/formatos'
 import { resultadoChecklist, validarRegistro, valoresIniciales, valoresParaCorregir, type Errores, type Valores } from '../utils/validacion'
+import { actualizarCopia, leerCopia } from '../utils/copiaLocal'
 import { encolar, esErrorDeRed, esSesionVencida, nuevoIdCliente } from '../utils/colaSinConexion'
 
 function dispositivo(): string {
@@ -56,6 +57,7 @@ function Llenado({ formato, nomina, servicio, original, capacitacion, trabajador
   const [idCliente] = useState(nuevoIdCliente)
   const api = useApi()
   const usuario = useUsuario()
+  const { sinConexion: sesionSinConexion } = useAuth()
   const actual = versionActual(formato)!
   const version = { ...actual, campos: conCapacitacion(actual.campos, capacitacion) }
   const [valores, setValores] = useState<Valores>(() => (original ? valoresParaCorregir(version.campos, original.valores) : iniciales(version.campos, nomina, trabajadorId)))
@@ -89,7 +91,7 @@ function Llenado({ formato, nomina, servicio, original, capacitacion, trabajador
       const ahora = new Date()
       const automaticos: DatosAutomaticos = {
         fecha: hoyIso(ahora), hora: horaActual(ahora), usuario: usuario.nombre,
-        dispositivo: dispositivo(), version_formato: version.version, gps: await obtenerGps(),
+        dispositivo: dispositivo(), version_formato: version.version, gps: await obtenerGps(), momento: ahora.toISOString(),
       }
       const datos = {
         formato_id: formato.id, codigo: formato.codigo, version: version.version, empresa_id: usuario.empresa_id ?? 0,
@@ -98,13 +100,15 @@ function Llenado({ formato, nomina, servicio, original, capacitacion, trabajador
         ...(original ? { corrige: original.id } : {}),
         ...(capacitacion ? { capacitacion_id: capacitacion.id } : {}),
       }
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      if (sesionSinConexion || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
         await encolar(datos, usuario)
         setSinConexion(true)
         return
       }
       try {
         setGuardado(await api.crearRegistro(datos))
+        // La copia sin señal pasa a mostrar esta tarea como realizada.
+        actualizarCopia(api, usuario, true).catch(() => undefined)
       } catch (err) {
         // Sesión vencida mientras llenaba: el registro queda en el dispositivo y se envía al volver a ingresar.
         if (!esErrorDeRed(err) && !esSesionVencida(err)) throw err
@@ -128,7 +132,7 @@ function Llenado({ formato, nomina, servicio, original, capacitacion, trabajador
       <div className="tarjeta exito" role="status">
         <h2>Guardado sin conexión</h2>
         <p>{formato.codigo} quedó guardado en este dispositivo con la fecha y hora de hoy. Se enviará solo cuando vuelva la señal.</p>
-        <p className="ayuda">Puedes ver los registros pendientes en el indicador «Sin enviar» del menú.</p>
+        <p className="ayuda">Puedes ver los <Link to="/pendientes">registros sin enviar</Link> también desde el indicador del menú.</p>
         <Link to={volver} className="btn">{volver === '/registros' ? 'Volver a mis registros' : 'Volver a mis tareas'}</Link>
       </div>
     )
@@ -206,21 +210,33 @@ export function LlenarFormato({ codigo }: { codigo?: string }) {
   // El trabajador solo registra su propia negativa: recibe su ficha, no la nómina.
   const esTrabajador = usuario.rol === 'TRABAJADOR'
   const volver = esTrabajador ? '/registros' : '/tareas'
-  const cargar = useCallback(
-    () => Promise.all([api.listarFormatos(), esTrabajador ? api.requisitosTrabajadores() : api.listarTrabajadores(usuario), api.listarServicios(usuario),
-      corrige ? api.obtenerRegistro(corrige) : null, esTrabajador ? Promise.resolve([]) : api.listarCapacitaciones()]),
-    [api, usuario, corrige, esTrabajador],
-  )
+  const { sinConexion } = useAuth()
+  const cargar = useCallback(async () => {
+    try {
+      const datos = await Promise.all([api.listarFormatos(), esTrabajador ? api.requisitosTrabajadores() : api.listarTrabajadores(usuario), api.listarServicios(usuario),
+      corrige ? api.obtenerRegistro(corrige) : null, esTrabajador ? Promise.resolve([]) : api.listarCapacitaciones()])
+      return [...datos, false] as const
+    } catch (e) {
+      // RF_16 (B-24): sin señal se llena con la copia del dispositivo. Corregir un rechazado requiere el original.
+      const copia = !corrige && (sinConexion || esErrorDeRed(e)) ? await leerCopia(usuario) : null
+      if (!copia) throw e
+      return [copia.formatos, copia.trabajadores, copia.servicios, null, [], true] as const
+    }
+  }, [api, usuario, corrige, esTrabajador, sinConexion])
   const { datos, error, cargando } = useCarga(cargar)
   // Al abrir una tarea del calendario, la faena ya viene elegida.
   const [elegida, setElegida] = useState<number | null>(Number(parametros.get('servicio')) || null)
   const [capacitacionId, setCapacitacionId] = useState<number | null>(Number(parametros.get('capacitacion')) || null)
   if (cargando) return <p className="cargando">Cargando…</p>
-  if (error) return <p className="error">{error}</p>
-  const [formatos, fichas, servicios, original, capacitaciones] = datos!
+  // Si falla una recarga (por ejemplo, al recuperar la señal), no se pierde lo que se está llenando.
+  if (error && !datos) return <p className="error">{error}</p>
+  const [formatos, fichas, servicios, original, capacitaciones, sinSenal] = datos!
   // RF_13: quien está de baja no se elige; en una corrección se conserva, porque ya estaba en el registro.
   const nominaTotal: Trabajador[] = original ? fichas : fichas.filter((t) => t.activo !== false)
   const formato = formatos.find((f) => (codigo ? f.codigo === codigo : f.id === Number(id)))
+  if (!formato && sinSenal) {
+    return <section><h1>Formato no disponible sin señal</h1><p>Sin conexión solo se pueden llenar la charla diaria y la asistencia.</p><Link to={volver}>Volver</Link></section>
+  }
   if (!formato || formato.estado !== 'PUBLICADO' || !versionActual(formato)) {
     return <section><h1>Formato no disponible</h1><p>Este formato no está publicado.</p><Link to={volver}>Volver</Link></section>
   }

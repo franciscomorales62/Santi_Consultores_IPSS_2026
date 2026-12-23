@@ -109,6 +109,16 @@ async function aBlob(dataUrl: string): Promise<Blob> {
   return new Blob([bytes], { type: tipo })
 }
 
+/** Sin señal, el navegador da un mensaje en inglés; se conserva el tipo del error, que identifica la falta de red. */
+async function conMensaje(url: string, opciones: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, opciones)
+  } catch (e) {
+    if (e instanceof TypeError) throw new TypeError('Sin conexión con el servidor. Revisa la señal e inténtalo de nuevo.')
+    throw e
+  }
+}
+
 export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => string | null)): ApiService {
   const tokens: AlmacenTokens = typeof almacen === 'function'
     ? { leer: () => { const t = almacen(); return t ? { token: t } : null }, guardar: () => undefined }
@@ -126,7 +136,7 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
   async function pedirRenovacion(): Promise<boolean> {
     const refresh = tokens.leer()?.refresh
     if (!refresh) return false
-    const resp = await fetch(`${baseUrl}/auth/refresh/`, {
+    const resp = await conMensaje(`${baseUrl}/auth/refresh/`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh }),
     })
     if (!resp.ok) {
@@ -144,7 +154,7 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
   async function enviar(ruta: string, opciones: RequestInit, token?: string | null): Promise<Response> {
     const t = token ?? tokens.leer()?.token
     const esFormulario = opciones.body instanceof FormData
-    return fetch(`${baseUrl}${ruta}`, {
+    return conMensaje(`${baseUrl}${ruta}`, {
       ...opciones,
       headers: {
         ...(esFormulario ? {} : { 'Content-Type': 'application/json' }),
@@ -227,6 +237,7 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
       return { token: par.access, refresh: par.refresh }
     },
     renovarSesion: renovar,
+    admiteSinConexion: true,
 
     async listarEmpresas(usuario) {
       // /api/empresas/ es solo del super administrador (matriz RF_02); un cliente recibe su empresa en /auth/yo/.
@@ -289,7 +300,8 @@ export function crearHttpApi(baseUrl: string, almacen: AlmacenTokens | (() => st
     guardarVersion: (id, campos, autor) => post<Formato>(`/formatos/${id}/versiones/`, { campos, autor }),
     cambiarEstadoFormato: (id, estado) => post<Formato>(`/formatos/${id}/estado/`, { estado }),
 
-    crearRegistro: (datos) => post<Registro>('/registros/', datos),
+    // La hora de envío del dispositivo permite calcular cuánto esperó el registro, aunque su reloj esté mal puesto.
+    crearRegistro: (datos) => post<Registro>('/registros/', { ...datos, enviado: new Date().toISOString() }),
     listarRegistros: (_usuario, desde) => pedir<RegistroResumen[]>(`/registros/${desde ? `?desde=${desde}` : ''}`),
     paginaRegistros: (_usuario, pagina) => pedir<PaginaRegistros>(`/registros/?pagina=${pagina}`),
     listarRequisitos: () => pedir<Requisito[]>('/requisitos/'),

@@ -42,6 +42,8 @@ export interface ApiService {
   cambiarClave(actual: string, nueva: string): Promise<TokensSesion | void>
   /** Renueva la sesión mientras la persona sigue trabajando aunque no use la API. Opcional: el mock no lo necesita. */
   renovarSesion?(): Promise<boolean>
+  /** RF_16: conviene guardar una copia para trabajar sin señal. La demo no la necesita: no usa la red. */
+  admiteSinConexion?: boolean
   /** Cambia la sesión a otra empresa de la misma persona, sin pedir la contraseña. */
   cambiarEmpresa(seleccion: string): Promise<Sesion>
 

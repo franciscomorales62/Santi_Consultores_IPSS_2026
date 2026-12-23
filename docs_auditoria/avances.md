@@ -9,18 +9,19 @@
 | **Etapa 2** | commit `f7ddc85` |
 | **Etapa 3** | commit `29c9adb` |
 | **Etapa 4** | commit `3f6c72b` |
-| **Etapa 5** | commit `feat: etapa 5 de la hoja de ruta` |
-| **Pendiente** | Etapas 6 a 8 de la [hoja de ruta](HOJA_DE_RUTA.md) |
+| **Etapa 5** | commit `29927be` |
+| **Etapa 6** | commit `feat: etapa 6 de la hoja de ruta` |
+| **Pendiente** | Etapas 7 y 8 de la [hoja de ruta](HOJA_DE_RUTA.md) |
 
 Bitácora resumida de lo trabajado en el código: qué cambió, qué mejoró y qué se eliminó. Se agrega una sección al terminar cada etapa. Los códigos `B-xx` corresponden a los hallazgos del [informe de brechas](INFORME_BRECHAS_2.md).
 
 ## Resumen
 
-| | Inicio | Etapa 1 | Etapa 2 | Etapa 3 | Etapa 4 | Etapa 5 |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|
-| Pruebas del backend | 216 | 228 | 241 | 262 | 282 | 305 |
-| Pruebas del frontend | 191 | 204 | 209 | 219 | 226 | 238 |
-| Hallazgos resueltos | – | B-01, B-02, B-05, B-06, B-28, B-36, B-41 y parte de B-20 | B-03, B-04, B-12, B-13, B-19, B-37 y el resto de B-20 | B-08, B-09, B-10, B-11, B-26, B-29, B-31, B-32, B-33, B-35 y el resto de B-12 | B-07, B-14, B-15, B-16 y B-18 | B-17, B-21, B-22 y B-23 |
+| | Inicio | Etapa 1 | Etapa 2 | Etapa 3 | Etapa 4 | Etapa 5 | Etapa 6 |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| Pruebas del backend | 216 | 228 | 241 | 262 | 282 | 305 | 311 |
+| Pruebas del frontend | 191 | 204 | 209 | 219 | 226 | 238 | 246 |
+| Hallazgos resueltos | – | B-01, B-02, B-05, B-06, B-28, B-36, B-41 y parte de B-20 | B-03, B-04, B-12, B-13, B-19, B-37 y el resto de B-20 | B-08, B-09, B-10, B-11, B-26, B-29, B-31, B-32, B-33, B-35 y el resto de B-12 | B-07, B-14, B-15, B-16 y B-18 | B-17, B-21, B-22 y B-23 | B-24 y B-25 |
 
 - No se eliminó ningún archivo del proyecto. Se reemplazaron o quitaron partes del código, detalladas en cada etapa.
 - El archivo de estilos `frontend/src/index.css` no cambió, y no se agregaron librerías.
@@ -252,6 +253,53 @@ El detalle de la API está en el [contrato](../docs/CONTRATO_API.md), versión 2
 
 ---
 
+## Etapa 6 · Trabajo sin conexión
+
+### Cambios y mejoras
+
+| Tema | Antes | Ahora | Código principal |
+|---|---|---|---|
+| **B-24** Abrir la app sin señal | La primera visita no guardaba la aplicación completa | Se guardan todos los archivos al instalarse; la lista y la versión se generan al compilar | `sw.js`; `vite.config.ts`: `archivosSinConexion` |
+| **B-24** Ingresar sin señal | Imposible | Con la misma contraseña, si la persona ya ingresó con señal en ese dispositivo. La contraseña no se guarda | `copiaLocal.ts`: `guardarAcceso`, `abrirSinSenal`; `AuthContext.tsx` |
+| **B-24** Llenar sin señal | Los formularios no cargaban | Charla y asistencia, con la nómina, las faenas y las tareas de 7 días, cifradas en el dispositivo | `copiaLocal.ts`: `actualizarCopia`, `tareasSinSenal`; `Tareas.tsx`, `LlenarFormato.tsx` |
+| **B-24** Vuelve la señal | – | La sesión se recupera sola, sin interrumpir el formulario, y se envía lo pendiente. Si se recargó la página, pide la contraseña | `AuthContext.tsx`, `Layout.tsx` |
+| **B-25** Lista de pendientes | Solo un número | Página con estado, motivo del error, "Reintentar" y "Descartar" (solo con error y previa confirmación) | `Pendientes.tsx`; `colaSinConexion.ts`: `resumirPendientes` |
+| **B-25** Falla al guardar | Se mostraba como guardado | Muestra el error y conserva el formulario | `almacenLocal.ts`; `colaSinConexion.ts`: `encolar` |
+| **B-25** Hora del registro | Contaba para el día de llegada | Cuenta para el día en que se llenó, en calendario, cierre, PDF y alertas. Se conservan ambas horas. Rechaza fechas futuras y señala relojes mal puestos | `horario.py`; `api.py`, `api_cierre.py`, `pdf_registro.py` |
+| **RNF_10** 100 registros | Unos 97 segundos | 40 segundos, con fotos | `colaSinConexion.ts`: `enviarCola`; `pdf_registro.py` |
+
+- Se envían 3 registros a la vez y se descifran a medida que se envían, para no agotar la memoria del celular.
+- Las fotos van en binario dentro del PDF. Pasarlas a texto tomaba dos tercios del tiempo de guardar un registro.
+- Un servidor que no responde (502 a 504) se trata como falta de señal; el envío se repite cada minuto.
+- El indicador del menú ahora abre la lista de pendientes. Su texto se acortó, porque sin señal desbordaba la pantalla del celular.
+- Si falla una recarga de datos, no se pierde el formulario que se está llenando.
+
+### Eliminado o reemplazado
+
+- El manejo de IndexedDB dentro de `colaSinConexion.ts`, que ocultaba los errores; lo reemplaza `almacenLocal.ts`.
+- El texto "los registros se guardan en el dispositivo" del indicador; ahora está en su descripción.
+
+### Archivos nuevos
+
+| Archivo | Para qué sirve |
+|---|---|
+| `backend/operacion/horario.py` | Hora de creación y de llegada |
+| `backend/operacion/tests_etapa6.py` | Pruebas del servidor |
+| `frontend/src/utils/almacenLocal.ts` | Lectura y escritura en el dispositivo |
+| `frontend/src/utils/copiaLocal.ts` | Ingreso y datos sin señal |
+| `frontend/src/pages/Pendientes.tsx` | Lista de registros sin enviar |
+| `frontend/src/test/etapa6.test.tsx` | Pruebas del frontend |
+
+Sin migraciones: se reutiliza el campo `fecha_jornada`.
+
+### Límites
+
+- La copia sirve 7 días desde el último uso con señal. Si se desactiva una cuenta, su copia puede abrirse sin señal hasta que venza, pero no puede enviar nada.
+- Sin señal no se pueden llenar otros formatos ni corregir rechazados.
+- El tiempo de los 100 registros se midió en el equipo local; en una red móvil será mayor.
+
+---
+
 ## Antes de publicar
 
 1. Enviar los registros pendientes de todos los dispositivos. Las asistencias "Presente" sin firma y los adjuntos antiguos guardados solo con su nombre serán rechazados.
@@ -260,7 +308,7 @@ El detalle de la API está en el [contrato](../docs/CONTRATO_API.md), versión 2
 4. Revisar que cada trabajador con cuenta tenga una ficha en la nómina con el mismo RUT.
 5. Resolver los documentos "Por asignar".
 6. Avisar que todas las personas tendrán que iniciar sesión de nuevo una vez.
-7. Usar HTTPS. Sin él, los registros pendientes se guardan sin cifrar en el dispositivo.
+7. Usar HTTPS. Sin él, la app no se puede abrir sin señal y los registros pendientes se guardan sin cifrar en el dispositivo.
 8. Si hay un proxy con certificado delante de nginx, definir `DJANGO_PROXIES=2`.
 9. Avisar a la clienta que los porcentajes van a cambiar: ahora se cuentan los documentos que faltan.
 10. Programar en el calendario las tareas de cada faena. Un formato diario sin programar aparece como "Cuando corresponda".
@@ -270,6 +318,7 @@ El detalle de la API está en el [contrato](../docs/CONTRATO_API.md), versión 2
     `0 7 * * * cd /ruta/santiapp && docker compose -f compose.produccion.yml exec -T backend python manage.py avisar_vencimientos`
 14. Crear al menos una capacitación por empresa. Sin ella no se puede registrar `SC-PRP-CAP-01`.
 15. Si `SC-PRP-CAP-01` se había modificado a mano, la migración no lo toca: hay que marcar en su prueba "Usar la prueba de la capacitación que se elija al llenar".
+16. Pedir a cada supervisor y prevencionista que ingrese una vez con señal en su dispositivo: desde entonces podrá trabajar sin conexión.
 
 **Por confirmar con la clienta:**
 

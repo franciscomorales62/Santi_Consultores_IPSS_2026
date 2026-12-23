@@ -5,7 +5,7 @@
 | **Fecha** | 22-12-2026 |
 | **Punto de partida** | rama `main`, commit `ad5f58c` |
 | **Basada en** | [INFORME_BRECHAS_2.md](INFORME_BRECHAS_2.md): hallazgos B-01 a B-40 y tareas 1 a 38 |
-| **Estado** | Aprobada el 22-12-2026. Etapas 0 a 5 terminadas en la rama `cierre-final` |
+| **Estado** | Aprobada el 22-12-2026. Etapas 0 a 6 terminadas en la rama `cierre-final` |
 
 ## Resumen
 
@@ -227,9 +227,9 @@ Las rutas usan las abreviaturas del informe: `op/` = `backend/operacion/`, `us/`
 
 ### Etapa 6 · Trabajo sin conexión
 
-- [ ] **Tarea 13 (B-24).** Guardar en el dispositivo los formatos de charla y asistencia, la nómina y las faenas permitidas, para abrirlos sin señal, incluso tras cerrar la app. `frontend/public/sw.js`, `fe/pages/LlenarFormato.tsx`, `fe/auth/AuthContext.tsx`
-- [ ] **Tarea 14 (B-25).** Lista de pendientes con estado, error y reintento. Avisar si no se pudo guardar. Usar la hora de creación en calendario, cierre y PDF, y conservar también la de llegada. `fe/components/Layout.tsx`, `fe/utils/colaSinConexion.ts`, `op/models.py`
-- [ ] **Tarea 34 (RNF_10).** Probar con la conexión cortada: guardar, cerrar, abrir y sincronizar 100 registros.
+- [x] **Tarea 13 (B-24).** Guardar en el dispositivo los formatos de charla y asistencia, la nómina y las faenas permitidas, para abrirlos sin señal, incluso tras cerrar la app. `frontend/public/sw.js`, `fe/pages/LlenarFormato.tsx`, `fe/auth/AuthContext.tsx`
+- [x] **Tarea 14 (B-25).** Lista de pendientes con estado, error y reintento. Avisar si no se pudo guardar. Usar la hora de creación en calendario, cierre y PDF, y conservar también la de llegada. `fe/components/Layout.tsx`, `fe/utils/colaSinConexion.ts`, `op/models.py`
+- [x] **Tarea 34 (RNF_10).** Probar con la conexión cortada: guardar, cerrar, abrir y sincronizar 100 registros.
 
 **Termina cuando:**
 
@@ -239,6 +239,10 @@ Las rutas usan las abreviaturas del informe: `op/` = `backend/operacion/`, `us/`
 - ningún error de guardado muestra un mensaje de éxito.
 
 **Cuidado:** la hora del dispositivo puede estar mal configurada. El servidor rechaza fechas futuras y señala las que difieren demasiado de la hora de llegada.
+
+**Resultado (22-12-2026):** terminada. Backend 311/311 y frontend 246/246. En Edge, con el servidor apagado y la app cerrada, se abrió, se ingresó y se firmó una charla. Al volver la señal, 100 registros de 567 KB se enviaron en 40 segundos, sin pérdidas ni duplicados; los de ayer figuran ayer. Es una medición en el equipo local, sin la demora de una red móvil. Queda por probar en celulares físicos (etapa 8).
+
+**Decisiones de esta etapa:** la copia del dispositivo sirve 7 días desde el último uso con señal, y solo la reciben supervisores y prevencionistas. Detalle en [avances.md](avances.md).
 
 ### Etapa 7 · Publicación, respaldos y rendimiento
 

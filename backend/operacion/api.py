@@ -31,6 +31,7 @@ from usuarios.permisos_empresa import (
     empresa_usuario, es_administrador_santi, rol_de,
 )
 
+from .horario import anotar, momento_de_creacion
 from .models import (
     A_CODIGO_BACKEND, A_CODIGO_PAUTA, AsignacionServicio, Capacitacion, CarpetaBase, Formato, Observacion, Registro, Servicio,
     TrabajadorNomina, VersionFormato,
@@ -747,7 +748,7 @@ def solo_lo_propio(r, usuario):
 
 
 def con_dia(registros):
-    """Agrega el día al que corresponde cada registro: el de envío o, si es una corrección, el del original."""
+    """Agrega el día al que corresponde cada registro: el de creación o, si es una corrección, el del original."""
     return registros.annotate(dia=Coalesce('fecha_jornada', TruncDate('creado')))
 
 
@@ -913,33 +914,34 @@ class RegistrosView(APIView):
         usados = {str(x) for x in ids_trabajador(version.campos, valores)}
         automaticos = dict(d.get('automaticos') or {})
         ahora = timezone.localtime()
+        momento, revisar = momento_de_creacion(automaticos, d.get('enviado'), ahora)
+        dia = timezone.localdate(momento)
         if usados:
             fichas = {str(t.id): t for t in TrabajadorNomina.objects.filter(empresa=empresa)}
             if not usados <= set(fichas):
                 error('Hay trabajadores que no pertenecen a la nómina de la empresa')
             if original is None:
-                de_baja_en_registro(usados, fichas, automaticos.get('fecha'), ahora.date())
+                de_baja_en_registro(usados, fichas, dia if automaticos.get('hora') or automaticos.get('momento') else automaticos.get('fecha'), ahora.date())
         if puede(usuario, TRABAJADOR):
             propias = list(nomina_visible(usuario).filter(empresa=empresa))
             if not usados or not usados <= {str(t.id) for t in propias}:
                 error('Solo puedes registrar tu propia negativa', 403)
             servicio = servicio or propias[0].servicio
         # Los datos automáticos los fija el servidor (trazabilidad RF_12).
-        automaticos.update({'usuario': nombre_de(usuario), 'version_formato': version.version,
-                            'fecha_servidor': ahora.isoformat()})
+        automaticos = {**anotar(automaticos, momento, revisar, ahora), 'usuario': nombre_de(usuario), 'version_formato': version.version}
         with transaction.atomic():
             carpeta = carpeta_de_empresa(empresa, formato.departamento, formato.carpeta.nombre)
             documento = Documento.objects.create(
                 carpeta=carpeta, nombre=(f'{formato.codigo} · {formato.nombre}' + (f' · {capacitacion.tema}' if capacitacion else ''))[:180],
                 tipo='Registro',
-                fecha_documento=ahora.date(), fecha_carga=ahora, cargado_por=usuario, servicio=servicio,
+                fecha_documento=dia, fecha_carga=ahora, cargado_por=usuario, servicio=servicio,
                 origen=Documento.Origen.FORMATO, obligatorio=True)
             # RF_08 CA4: queda en los documentos de todos los trabajadores que participaron.
             documento.trabajadores.set(TrabajadorNomina.objects.filter(empresa=empresa, id__in=usados))
             registro = Registro(formato=formato, version=version.version, empresa=empresa, servicio=servicio,
                                 usuario=usuario, valores=valores, automaticos=automaticos, documento=documento,
                                 id_cliente=id_cliente, resultado=resultados_prueba(campos, valores), huella_version=2,
-                                capacitacion=capacitacion)
+                                capacitacion=capacitacion, fecha_jornada=dia if dia != ahora.date() else None)
             if original is not None:
                 registro.corrige = original
                 registro.fecha_jornada = original.fecha_jornada or timezone.localdate(original.creado)

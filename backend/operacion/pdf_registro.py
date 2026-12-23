@@ -14,14 +14,19 @@ from datetime import datetime, timezone as zona
 
 from django.core.files.base import ContentFile
 from django.utils import timezone
+from reportlab import rl_config
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import LETTER
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import cm
 from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
+from .horario import creado_en, llego_despues
 from .models import Registro, TrabajadorNomina, VersionFormato
 from .reglas import con_capacitacion, corregir_prueba, leer_data_url
+
+# Las fotos van en binario dentro del PDF: pasarlas a texto (ASCII85) tomaba dos tercios del tiempo de guardar un registro.
+rl_config.useA85 = 0
 
 logger = logging.getLogger(__name__)
 
@@ -262,7 +267,7 @@ def generar_pdf_cierre(cierre, registros):
                                  f'{timezone.localtime(cierre.creado):%d-%m-%Y %H:%M}']]),
          Paragraph(f'Registros de la jornada ({len(registros)})', H)]
     h.append(_lista(['Folio', 'Documento', 'Hora', 'Registrado por', 'Estado'],
-                    [[f'{r.id:06d}', f'{r.formato.codigo} · {r.formato.nombre}', timezone.localtime(r.creado).strftime('%H:%M'),
+                    [[f'{r.id:06d}', f'{r.formato.codigo} · {r.formato.nombre}', creado_en(r).strftime('%H:%M'),
                       r.automaticos.get('usuario'), NOMBRE_ESTADO.get(r.estado, r.estado)] for r in registros],
                     [1.8, 6.2, 1.5, 3.5, 3.5]) if registros else Paragraph('No hay registros en esta jornada.', N))
     h.append(Paragraph(f'Pendientes al cerrar ({len(cierre.pendientes)})', H))
@@ -293,6 +298,9 @@ def generar_pdf(registro):
         ['Empresa', f'{empresa.razon_social} (RUT {empresa.rut})'],
         ['Servicio / faena', f'{servicio.nombre} · mandante {servicio.mandante or "—"}' if servicio else '—'],
         ['Fecha y hora (servidor)', local.strftime('%d-%m-%Y %H:%M:%S')],
+        *([['Llenado en el dispositivo', f'{creado_en(registro):%d-%m-%Y %H:%M}']] if llego_despues(registro) else []),
+        *([['Hora por revisar', f'El dispositivo marcaba {registro.automaticos.get("hora_dispositivo") or "—"}']]
+          if registro.automaticos.get('revisar_hora') else []),
         ['Registrado por', nombre(registro.usuario)],
         ['Estado', NOMBRE_ESTADO.get(registro.estado, registro.estado)],
     ]
@@ -358,7 +366,7 @@ def generar_pdf(registro):
 
 
 def nombre_archivo(registro):
-    fecha = timezone.localtime(registro.creado).strftime('%Y%m%d')
+    fecha = creado_en(registro).strftime('%Y%m%d')
     return f'{registro.formato.codigo}_{fecha}_folio{registro.id:06d}.pdf'
 
 

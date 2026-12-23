@@ -177,11 +177,11 @@ describe('B-06 · registros pendientes por autor', () => {
     const api = crearMockApi(0)
     let vigente = true
     const crear = vi.spyOn(api, 'crearRegistro').mockImplementation(async () => { vigente = false; throw new ApiError('otra cuenta', 409) })
-    await encolar(datos(ana.id, '1'), ana)
-    await encolar(datos(ana.id, '2'), ana)
+    for (const id of ['1', '2', '3', '4', '5']) await encolar(datos(ana.id, id), ana)
     await sincronizar(api, ana, () => vigente)
-    expect(crear).toHaveBeenCalledOnce()
-    expect((await listarPendientes(ana)).map((p) => p.estado)).toEqual(['PENDIENTE', 'PENDIENTE'])
+    // Se envían de a tres: los que ya iban en camino terminan, y no se inicia ninguno más.
+    expect(crear.mock.calls.length).toBeLessThanOrEqual(3)
+    expect((await listarPendientes(ana)).map((p) => p.estado)).toEqual(Array(5).fill('PENDIENTE'))
   })
 
   it('con la sesión vencida al enviar, el registro queda pendiente', async () => {

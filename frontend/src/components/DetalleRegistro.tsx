@@ -101,6 +101,10 @@ export function DetalleRegistro({ registro }: { registro: RegistroDetalle }) {
           </div>
         )}
       </dl>
+      {registro.automaticos.creado && registro.creado && Date.parse(registro.creado) - Date.parse(registro.automaticos.creado) > 10 * 60 * 1000 && (
+        <p className="sub-claro">Llenado sin conexión. Llegó al servidor el {new Date(registro.creado).toLocaleString('es-CL')}.</p>
+      )}
+      {registro.automaticos.revisar_hora && <p className="sub-claro"><b>Hora por revisar:</b> la del dispositivo no coincidía con la del servidor, o el registro tardó más de 7 días en llegar.</p>}
       {registro.hash_sha256 && <p className="sub-claro">Huella: <code style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{registro.hash_sha256}</code></p>}
     </div>
   )

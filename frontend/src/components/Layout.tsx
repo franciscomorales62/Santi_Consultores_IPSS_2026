@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useApi } from '../api/ApiContext'
 import { alCambiarCola, contarPendientes, sincronizar } from '../utils/colaSinConexion'
+import { actualizarCopia } from '../utils/copiaLocal'
 import { LogoMarca } from './Iconos'
 import { useAuth, useUsuario } from '../auth/AuthContext'
 import { NOMBRE_ROL, puedeVer, seccionInicial, type Seccion } from '../auth/permissions'
@@ -26,27 +27,41 @@ const MENU: { seccion: Seccion; ruta: string; texto: string }[] = [
 function IndicadorCola() {
   const api = useApi()
   const usuario = useUsuario()
+  const { sinConexion, debeIngresar, pedirIngreso } = useAuth()
+  const { pathname } = useLocation()
   const [pendientes, setPendientes] = useState(0)
   const [enLinea, setEnLinea] = useState(typeof navigator === 'undefined' ? true : navigator.onLine !== false)
   useEffect(() => {
     // B-06: solo se cuentan y se envían los registros de quien tiene la sesión abierta.
     let vigente = true
     const contar = () => { contarPendientes(usuario).then((n) => { if (vigente) setPendientes(n) }).catch(() => undefined) }
-    const enviar = () => { sincronizar(api, usuario, () => vigente).finally(contar) }
+    // Al ingresar sin señal no hay sesión con el servidor: se envía cuando se recupera.
+    const enviar = (soloPendientes = false) => {
+      if (sinConexion) return
+      sincronizar(api, usuario, () => vigente, (g) => !soloPendientes || g.estado !== 'ERROR').catch(() => undefined).finally(contar)
+      actualizarCopia(api, usuario).catch(() => undefined)
+    }
     const alVolver = () => { setEnLinea(true); enviar() }
     const alPerder = () => setEnLinea(false)
     contar()
     if (navigator.onLine !== false) enviar()
     const quitar = alCambiarCola(contar)
+    // El servidor puede haber fallado sin que se perdiera la señal: el navegador no avisa cuando se recupera.
+    const t = setInterval(() => { if (navigator.onLine !== false) enviar(true) }, 60 * 1000)
     window.addEventListener('online', alVolver)
     window.addEventListener('offline', alPerder)
-    return () => { vigente = false; quitar(); window.removeEventListener('online', alVolver); window.removeEventListener('offline', alPerder) }
-  }, [api, usuario])
-  if (enLinea && pendientes === 0) return null
+    return () => { vigente = false; clearInterval(t); quitar(); window.removeEventListener('online', alVolver); window.removeEventListener('offline', alPerder) }
+  }, [api, usuario, sinConexion])
+  // No se interrumpe a quien está llenando un formulario: se le pide ingresar al salir de él.
+  const llenando = /^\/tareas\/./.test(pathname)
+  useEffect(() => { if (debeIngresar && !llenando) pedirIngreso() }, [debeIngresar, llenando, pedirIngreso])
+  const conectado = enLinea && !sinConexion
+  if (conectado && pendientes === 0) return null
   return (
-    <span className="chip-cola" role="status" title="Registros guardados en este dispositivo">
-      {enLinea ? '' : 'Sin conexión · '}{pendientes ? `${pendientes} sin enviar` : 'los registros se guardan en el dispositivo'}
-    </span>
+    <span role="status"><Link to="/pendientes" className="chip-cola" style={{ textDecoration: 'none' }}
+      title={`${conectado ? '' : 'Sin conexión: los registros se guardan en este dispositivo. '}Ver los registros sin enviar`}>
+      {pendientes ? `${pendientes} sin enviar` : 'Sin conexión'}
+    </Link></span>
   )
 }
 

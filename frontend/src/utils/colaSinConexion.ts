@@ -3,6 +3,7 @@
 // identificador único (id_cliente), a nombre de su autor y cifrado con la clave de su cuenta (RNF_01). Al volver la conexión se reenvía; el servidor no duplica un id_cliente.
 import { ApiError, type ApiService } from '../api/types'
 import type { RegistroInput, Usuario } from '../types'
+import { crearAlmacen } from './almacenLocal'
 import { cifrar, descifrar, type DatosProtegidos } from './cifradoLocal'
 
 export type EstadoPendiente = 'PENDIENTE' | 'SINCRONIZANDO' | 'ERROR'
@@ -15,6 +16,19 @@ export interface Pendiente {
   guardado: string
 }
 
+/** Lo que se muestra de un pendiente sin descifrarlo: ni respuestas ni nombres. */
+export interface ResumenPendiente {
+  id_cliente: string
+  codigo: string
+  formato_id: number
+  servicio_id: number
+  /** Cuándo se llenó, según el dispositivo. */
+  fecha: string
+  hora: string
+  estado: EstadoPendiente
+  error?: string
+}
+
 /** Cuenta que tiene la sesión abierta. */
 export type Dueno = Pick<Usuario, 'id' | 'clave_local'>
 
@@ -23,14 +37,13 @@ interface Guardado extends DatosProtegidos {
   id_cliente: string
   usuario_id?: number
   empresa_id?: number
+  resumen?: Pick<ResumenPendiente, 'codigo' | 'formato_id' | 'servicio_id' | 'fecha' | 'hora'>
   estado: EstadoPendiente
   error?: string
   guardado: string
 }
 
-const BD = 'santiapp'
-const ALMACEN = 'cola_registros'
-const CLAVE_LS = 'santiapp.cola_registros'
+const almacen = crearAlmacen<Guardado>('santiapp', 'cola_registros', 'id_cliente')
 
 export function nuevoIdCliente(): string {
   const c = globalThis.crypto
@@ -38,9 +51,9 @@ export function nuevoIdCliente(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
 }
 
-/** Un error de red (sin señal) no es un error del servidor: el fetch falla con TypeError. */
+/** Sin señal, el fetch falla con TypeError. También cuenta un servidor que no responde detrás del proxy (502 a 504). */
 export function esErrorDeRed(e: unknown): boolean {
-  return e instanceof TypeError || (typeof navigator !== 'undefined' && navigator.onLine === false)
+  return e instanceof TypeError || (e instanceof ApiError && e.status >= 502 && e.status <= 504) || (typeof navigator !== 'undefined' && navigator.onLine === false)
 }
 
 /** La sesión venció: el registro sigue siendo válido y se envía cuando su autor vuelve a ingresar. */
@@ -48,93 +61,65 @@ export function esSesionVencida(e: unknown): boolean {
   return e instanceof ApiError && e.status === 401
 }
 
-function abrir(): Promise<IDBDatabase | null> {
-  return new Promise((resolve) => {
-    try {
-      if (typeof indexedDB === 'undefined') return resolve(null)
-      const req = indexedDB.open(BD, 1)
-      req.onupgradeneeded = () => req.result.createObjectStore(ALMACEN, { keyPath: 'id_cliente' })
-      req.onsuccess = () => resolve(req.result)
-      req.onerror = () => resolve(null)
-    } catch {
-      resolve(null)
-    }
-  })
-}
-
-function leerLs(): Guardado[] {
-  try {
-    return JSON.parse(localStorage.getItem(CLAVE_LS) ?? '[]') as Guardado[]
-  } catch {
-    return []
-  }
-}
-function escribirLs(lista: Guardado[]) {
-  try {
-    localStorage.setItem(CLAVE_LS, JSON.stringify(lista))
-  } catch {
-    /* almacenamiento lleno o no disponible */
-  }
-}
-
-async function transaccion<T>(modo: IDBTransactionMode, accion: (s: IDBObjectStore) => IDBRequest<T>): Promise<T | null> {
-  const db = await abrir()
-  if (!db) return null
-  return new Promise((resolve) => {
-    const req = accion(db.transaction(ALMACEN, modo).objectStore(ALMACEN))
-    req.onsuccess = () => resolve(req.result)
-    req.onerror = () => resolve(null)
-  })
-}
-
-async function leerTodos(): Promise<Guardado[]> {
-  const desdeBd = await transaccion('readonly', (s) => s.getAll() as IDBRequest<Guardado[]>)
-  return desdeBd ?? leerLs()
-}
-
 /** Los registros guardados por versiones anteriores ya traían el autor dentro de los datos. */
 const duenoDe = (g: Guardado) => g.usuario_id ?? g.datos?.usuario_id
-const propios = async (u: Dueno) => (await leerTodos()).filter((g) => duenoDe(g) === u.id)
+/** En el orden en que se llenaron. */
+const propios = async (u: Dueno) => (await almacen.todos()).filter((g) => duenoDe(g) === u.id).sort((a, b) => a.guardado.localeCompare(b.guardado))
 
 export async function contarPendientes(u: Dueno): Promise<number> {
   return (await propios(u)).length
 }
 
-/** B-06: solo los registros de esta cuenta. Los de otras personas del dispositivo no se leen ni se envían. */
-export async function listarPendientes(u: Dueno): Promise<Pendiente[]> {
-  return Promise.all((await propios(u)).map(async (g) => {
-    const base = { id_cliente: g.id_cliente, estado: g.estado, error: g.error, guardado: g.guardado }
-    if (g.datos) return { ...base, datos: g.datos }
-    try {
-      return { ...base, datos: await descifrar(g, u.clave_local) }
-    } catch {
-      return { ...base, datos: null, estado: 'ERROR' as const, error: 'No se pudo leer el registro guardado en este dispositivo.' }
-    }
-  }))
+async function abrirPendiente(g: Guardado, u: Dueno): Promise<Pendiente> {
+  const base = { id_cliente: g.id_cliente, estado: g.estado, error: g.error, guardado: g.guardado }
+  try {
+    return { ...base, datos: await descifrar(g, u.clave_local) }
+  } catch {
+    return { ...base, datos: null, estado: 'ERROR', error: 'No se pudo leer el registro guardado en este dispositivo.' }
+  }
 }
 
-async function guardarPendiente(p: Pendiente, u: Dueno): Promise<void> {
-  if (!p.datos) return
-  const g: Guardado = {
-    id_cliente: p.id_cliente, usuario_id: u.id, empresa_id: p.datos.empresa_id, estado: p.estado, error: p.error, guardado: p.guardado,
-    ...(await cifrar(p.datos, u.clave_local)),
-  }
-  const ok = await transaccion('readwrite', (s) => s.put(g))
-  if (ok === null) escribirLs([...leerLs().filter((x) => x.id_cliente !== p.id_cliente), g])
+/** B-06: solo los registros de esta cuenta. Los de otras personas del dispositivo no se leen ni se envían. */
+export async function listarPendientes(u: Dueno): Promise<Pendiente[]> {
+  return Promise.all((await propios(u)).map((g) => abrirPendiente(g, u)))
+}
+
+/** B-25: para la lista de pendientes. */
+export async function resumirPendientes(u: Dueno): Promise<ResumenPendiente[]> {
+  return (await propios(u)).map((g) => {
+    const d = g.datos
+    const r = g.resumen ?? { codigo: d?.codigo ?? 'Registro', formato_id: d?.formato_id ?? 0, servicio_id: d?.servicio_id ?? 0, fecha: d?.automaticos.fecha ?? g.guardado.slice(0, 10), hora: d?.automaticos.hora ?? '' }
+    return { ...r, id_cliente: g.id_cliente, estado: g.estado, error: g.error }
+  })
+}
+
+async function marcar(g: Guardado, estado: EstadoPendiente, error?: string): Promise<void> {
+  await almacen.poner({ ...g, estado, error })
   avisar()
 }
 
 export async function quitarPendiente(idCliente: string): Promise<void> {
-  const ok = await transaccion('readwrite', (s) => s.delete(idCliente))
-  if (ok === null) escribirLs(leerLs().filter((x) => x.id_cliente !== idCliente))
+  await almacen.quitar(idCliente)
   avisar()
 }
 
-/** Encola un registro que no se pudo enviar por falta de conexión. */
+/** Encola un registro que no se pudo enviar por falta de conexión. Si no queda guardado, falla con un mensaje (B-25). */
 export async function encolar(datos: RegistroInput, u: Dueno): Promise<Pendiente> {
   const id = datos.id_cliente ?? nuevoIdCliente()
-  const p: Pendiente = { id_cliente: id, datos: { ...datos, id_cliente: id }, estado: 'PENDIENTE', guardado: new Date().toISOString() }
-  await guardarPendiente(p, u)
+  const p = { id_cliente: id, datos: { ...datos, id_cliente: id }, estado: 'PENDIENTE' as const, guardado: new Date().toISOString() }
+  const { fecha, hora } = datos.automaticos
+  try {
+    await almacen.poner({
+      id_cliente: id, usuario_id: u.id, empresa_id: datos.empresa_id, estado: p.estado, guardado: p.guardado,
+      resumen: { codigo: datos.codigo, formato_id: datos.formato_id, servicio_id: datos.servicio_id, fecha, hora },
+      ...(await cifrar(p.datos, u.clave_local)),
+    })
+  } catch {
+    throw new Error('Sin señal, y no se pudo guardar el registro en este dispositivo: puede faltar espacio. No cierres esta pantalla: libera espacio o busca señal y vuelve a enviarlo.')
+  }
+  // Pide al navegador que no borre lo guardado cuando falte espacio.
+  globalThis.navigator?.storage?.persist?.().catch(() => undefined)
+  avisar()
   return p
 }
 
@@ -142,34 +127,48 @@ let turno: Promise<unknown> = Promise.resolve()
 
 /**
  * Reenvía los registros de la cuenta, de a una sincronización por vez. Devuelve cuántos quedaron sincronizados.
- * `vigente` permite detenerla si la sesión cambia a mitad de camino.
+ * `vigente` permite detenerla si la sesión cambia a mitad de camino; `elegir`, enviar solo algunos.
  */
-export function sincronizar(api: ApiService, u: Dueno, vigente: () => boolean = () => true): Promise<number> {
-  const resultado = turno.then(() => enviarCola(api, u, vigente))
+export function sincronizar(api: ApiService, u: Dueno, vigente: () => boolean = () => true, elegir: (g: { id_cliente: string; estado: EstadoPendiente }) => boolean = () => true): Promise<number> {
+  const resultado = turno.then(() => enviarCola(api, u, vigente, elegir))
   turno = resultado.catch(() => undefined)
   return resultado
 }
 
-async function enviarCola(api: ApiService, u: Dueno, vigente: () => boolean): Promise<number> {
+/** Registros que se envían al mismo tiempo. */
+const A_LA_VEZ = 3
+
+async function enviarCola(api: ApiService, u: Dueno, vigente: () => boolean, elegir: (g: Guardado) => boolean): Promise<number> {
   let enviados = 0
-  for (const p of await listarPendientes(u)) {
-    if (!vigente()) break
-    if (!p.datos) continue
-    await guardarPendiente({ ...p, estado: 'SINCRONIZANDO', error: undefined }, u)
+  let detener = false
+  const cola = (await propios(u)).filter(elegir)
+  async function enviarUno(g: Guardado): Promise<void> {
+    const { datos, error } = await abrirPendiente(g, u)
+    if (!datos) {
+      await marcar(g, 'ERROR', error)
+      return
+    }
+    await marcar(g, 'SINCRONIZANDO')
     try {
-      // Se conserva la fecha y hora de creación en el dispositivo (automaticos.fecha).
-      await api.crearRegistro(p.datos)
-      await quitarPendiente(p.id_cliente)
+      // Se conserva la fecha y hora de creación en el dispositivo (automaticos).
+      await api.crearRegistro(datos)
+      await quitarPendiente(g.id_cliente)
       enviados++
     } catch (e) {
       // Sin señal, con la sesión vencida o si entró otra persona: queda pendiente para su autor.
       if (esErrorDeRed(e) || esSesionVencida(e) || !vigente()) {
-        await guardarPendiente({ ...p, estado: 'PENDIENTE', error: undefined }, u)
-        break
+        detener = true
+        await marcar(g, 'PENDIENTE')
+        return
       }
-      await guardarPendiente({ ...p, estado: 'ERROR', error: (e as Error).message }, u)
+      await marcar(g, 'ERROR', (e as Error).message)
     }
   }
+  // RNF_10: de a tres. Uno a uno tarda demasiado, y descifrarlos todos juntos agotaría la memoria del celular.
+  const turnar = async () => {
+    for (let g = cola.shift(); g && !detener && vigente(); g = cola.shift()) await enviarUno(g)
+  }
+  await Promise.all(Array.from({ length: A_LA_VEZ }, turnar))
   return enviados
 }
 

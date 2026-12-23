@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.6** (22-12-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.7** (22-12-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -303,6 +303,14 @@ Forma de `valores` por tipo de campo:
 Respuesta `201`: el `Registro` con `id` y `estado: "ENVIADO"`. El backend además crea el documento en la carpeta del formato.
 Errores: `400` si el formato no está publicado, si la versión no existe o si faltan datos o no son válidos: `{"detail": "El registro tiene campos incompletos", "errores": {"<id campo>": "mensaje", "<tabla>.<fila>.<columna>": "mensaje"}}`. Las listas, los ítems y las respuestas Sí/No/N.A. deben ser los del formato.
 
+**Hora de creación y de llegada (RF_16 CA3).** El cliente envía `automaticos.momento` (instante en que se llenó, ISO 8601 con zona) y `enviado` (hora del dispositivo al enviar, en el nivel superior del cuerpo). El servidor mide cuánto esperó el registro en el dispositivo y con eso calcula la hora real, aunque el reloj esté mal puesto.
+
+- `automaticos.creado`, `fecha` y `hora` quedan con la hora de creación; `automaticos.fecha_servidor` y `creado`, con la de llegada.
+- `fecha_jornada` lleva el día de creación cuando no es el de llegada. Ese día se usa en el calendario, el cierre, los PDF y las alertas.
+- `automaticos.revisar_hora` es `true` si el reloj difería más de 10 minutos o el registro tardó más de 7 días; `hora_dispositivo` conserva lo que marcaba.
+- Una fecha más de 10 minutos en el futuro responde `400`. Con más de un año de atraso se usa la hora de llegada.
+- Si no llegan estos datos (versiones anteriores), se usan `automaticos.fecha` y `hora`.
+
 **Corregir un rechazado.** Se envía un registro nuevo con `"corrige": <id del rechazado>`. Puede hacerlo su autor o un administrador, con el mismo formato; la faena es la del original. El original se conserva y su documento deja de ser obligatorio. La corrección cuenta para el día del original (`fecha_jornada`). `409` si no está rechazado o ya fue corregido. Un registro rechazado no da la tarea por hecha en el calendario, el cierre ni el cumplimiento.
 
 El PDF del registro queda archivado en la carpeta y se actualiza al aprobar o rechazar.
@@ -377,6 +385,7 @@ Un solo cálculo (`backend/operacion/cumplimiento.py`) alimenta el panel, los re
 | 1.0 | 15-11-2026 | Primera versión: autenticación, clientes, nómina, carpetas, documentos, formatos con versiones y registros con validación. |
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
+| 2.7 | 22-12-2026 | Registros: `automaticos.momento` y `enviado`; `creado`, `revisar_hora` y `hora_dispositivo` en `automaticos`; `fecha_jornada` también para lo llenado sin conexión otro día; `400` ante fechas futuras. |
 | 2.6 | 22-12-2026 | Sección 5.7: capacitaciones con prueba y reinducciones; negativa registrada por el trabajador y resuelta por el prevencionista; PDF del cierre, `programadas` y `justificados`; cargos, procedimiento y documentos por tarea; el prevencionista gestiona faenas; edición y baja de trabajadores; `correcta` ya no se envía en los formatos, salvo a `SUPER_ADMIN`. |
 | 2.5 | 22-12-2026 | Sección 5.6: un solo cálculo de cumplimiento, `nivel=panel` y `nivel=carpeta`; requisitos con base legal, alcance, vigencia, edición, reactivación, historial y lista por trabajador; `estado` y `tipo` en documentos; tareas de hoy atrasadas según su hora. |
 | 2.4 | 22-12-2026 | Registros: listas sin `valores`, con `desde` y `pagina`; `corrige`, `correccion`, `fecha_jornada` y `validado_por`; `errores` por campo; reglas de firma, fotos, listas y adjuntos; adjuntos con contenido; `integro` puede ser `null`. Documentos: un archivo por escaneo; `409` al descargar un archivo que no coincide con su huella. |

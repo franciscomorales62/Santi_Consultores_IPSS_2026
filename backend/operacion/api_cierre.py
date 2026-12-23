@@ -20,6 +20,7 @@ from .api import (
 )
 from .api_ea3 import auditar, faltantes_de, ocurre
 from .cumplimiento import Calculo, fila, item_json, porcentaje, registrar_cambios, semaforo
+from .horario import creado_en
 from .models import (
     AsignacionServicio, CierreDiario, Registro, ResolucionNegativa, Servicio, TareaProgramada, TrabajadorNomina,
 )
@@ -434,7 +435,7 @@ def avisos_prevencion(registros):
             continue
         negativa = r.formato.codigo == CODIGO_NEGATIVA
         avisos.append({'tipo': 'NEGATIVA' if negativa else 'NO_APTO', 'empresa_id': r.empresa_id, 'documento_id': r.documento_id,
-                       'registro_id': r.id, 'titulo': r.formato.nombre, 'fecha': r.creado.date().isoformat(),
+                       'registro_id': r.id, 'titulo': r.formato.nombre, 'fecha': creado_en(r).date().isoformat(),
                        'detalle': f'Negativa a la tarea "{r.valores.get("tarea", "")}": revisar y resolver' if negativa
                        else 'Trabajador NO APTO para la jornada: revisar antes de iniciar'})
     return avisos

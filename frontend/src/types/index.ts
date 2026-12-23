@@ -240,6 +240,12 @@ export interface DatosAutomaticos {
   dispositivo: string
   version_formato: number
   gps: string | null
+  /** RF_16 CA3: instante en que se llenó, según el dispositivo. */
+  momento?: string
+  /** Los pone el servidor: cuándo se llenó, cuándo llegó y si la hora del dispositivo no es confiable. */
+  creado?: string
+  fecha_servidor?: string
+  revisar_hora?: boolean
 }
 
 export type ValorCampo =
@@ -526,6 +532,8 @@ export interface Sesion {
   /** Token para renovar el de acceso (dura 15 minutos en el backend). */
   refresh?: string
   usuario: Usuario
+  /** RF_16: se ingresó sin señal con la copia del dispositivo. No tiene token: permite llenar, no enviar. */
+  sin_conexion?: boolean
 }
 
 // RF_07: requisitos por mandante y alertas
