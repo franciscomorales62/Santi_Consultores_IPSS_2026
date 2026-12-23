@@ -1,15 +1,12 @@
-"""Carga los formatos de la pauta (Ola 1 configurada) y, para las empresas de demostración,
+"""SOLO PARA LA DEMO (en una instalación real se usa "cargar_formatos"). Carga los formatos y, para las empresas de demostración,
 servicios y una nómina ficticia. Datos ficticios, iguales a los del frontend."""
-import json
-from pathlib import Path
-
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
-from operacion.models import CarpetaBase, Formato, Servicio, TrabajadorNomina, VersionFormato
+from operacion.models import Formato, Servicio, TrabajadorNomina
 from usuarios.models import Empresa
 
-SEMILLA = Path(__file__).resolve().parents[2] / 'semilla_pauta.json'
+from .cargar_formatos import crear_formatos, leer_semilla
 
 
 def calcular_dv(cuerpo):
@@ -26,17 +23,8 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **opciones):
-        semilla = json.loads(SEMILLA.read_text(encoding='utf-8'))
-        for f in semilla['formatos']:
-            formato, creado = Formato.objects.update_or_create(codigo=f['codigo'], defaults={
-                'codigo_ref': f.get('codigo_ref') or '', 'nombre': f['nombre'], 'departamento': f['departamento'],
-                'carpeta': CarpetaBase.objects.get(pk=f['carpeta_id']), 'ola': f['ola'], 'captura': f['captura'],
-                'frecuencia': f['frecuencia'], 'hora_limite': f.get('hora_limite'), 'llena': f['llena'],
-                'firma': f['firma'], 'valida': f['valida'], 'evidencia': f['evidencia'], 'estado': f['estado'],
-            })
-            for v in f['versiones']:
-                VersionFormato.objects.get_or_create(formato=formato, version=v['version'],
-                                                     defaults={'autor': v['autor'], 'campos': v['campos']})
+        semilla = leer_semilla()
+        crear_formatos(semilla['formatos'])
         empresas = list(Empresa.objects.order_by('id')[:2])
         servicios = {}
         for s in semilla['servicios']:

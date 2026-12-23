@@ -28,6 +28,10 @@ coverage/
 *.dump
 *.tar.gz
 SantiApp-Respaldos/
+# B-30: contienen datos personales y documentos privados.
+/respaldos/
+*.tgz
+*.parcial
 
 # Sistema y editores
 .DS_Store

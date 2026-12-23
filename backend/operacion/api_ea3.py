@@ -294,7 +294,8 @@ class AlertasView(APIView):
                 items[0]['trabajador'] if len(items) == 1 else f'{len(items)} trabajadores')
             alertas.append({'tipo': 'FALTA', 'empresa_id': empresa_id, 'documento_id': None, 'titulo': items[0]['nombre'],
                             'fecha': None, 'detalle': f"Exigido por {items[0]['exigido_por']}; {quien}"})
-        for o in Observacion.objects.filter(documento__in=documentos.order_by().values('id'), actualizar_hasta__lt=hoy):
+        for o in Observacion.objects.filter(documento__in=documentos.order_by().values('id'), actualizar_hasta__lt=hoy).select_related(
+                'documento__carpeta__departamento'):
             alertas.append({'tipo': 'OBSERVACION', 'empresa_id': o.documento.carpeta.departamento.empresa_id,
                             'documento_id': o.documento_id, 'titulo': o.documento.nombre,
                             'fecha': o.actualizar_hasta.isoformat(), 'detalle': f'Plazo de observación vencido: {o.texto}'})

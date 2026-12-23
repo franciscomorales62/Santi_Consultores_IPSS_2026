@@ -22,7 +22,20 @@ docker compose exec backend python manage.py migrate
 docker compose exec backend python manage.py cargar_demo
 ```
 
-Abrir http://localhost:5173. Para publicar en un servidor: `docker compose -f compose.produccion.yml up -d --build` (puerto 80, gunicorn, migraciones automáticas).
+Abrir http://localhost:5173. Para publicar en un servidor, ver [Publicar](#publicar).
+
+## Publicar
+
+1. Copiar `.env.example` a `.env`, completar las claves y definir `SANTIAPP_DOMINIO`. El dominio debe apuntar al servidor, con los puertos 80 y 443 abiertos.
+2. Levantar con certificado automático (Docker Compose 2.24 o posterior):
+   `docker compose -f compose.produccion.yml -f compose.https.yml up -d --build`
+3. Cargar los formatos, sin datos ficticios:
+   `docker compose -f compose.produccion.yml -f compose.https.yml exec backend python manage.py cargar_formatos`
+4. Crear la carpeta con `mkdir -p respaldos` y programar el respaldo diario con cron: `15 3 * * * cd /opt/santiapp && ./scripts/respaldo.sh >> respaldos/respaldo.log 2>&1`
+
+Sin certificado (solo pruebas en una red interna): `docker compose -f compose.produccion.yml up -d --build`, en el puerto 80. No permite abrir la app sin señal.
+
+Para restaurar: `./scripts/restaurar.sh respaldos/bd_….dump respaldos/documentos_….tgz`. Reemplaza los datos actuales y pide confirmación.
 
 Sin backend, el frontend también funciona solo con datos de prueba: `cd frontend && npm install && npm run dev`.
 

@@ -1,6 +1,6 @@
 # Contrato de API entre frontend y backend · SantiApp
 
-Versión del contrato: **2.7** (22-12-2026) · **implementado y verificado** en el backend de este repositorio
+Versión del contrato: **2.8** (22-12-2026) · **implementado y verificado** en el backend de este repositorio
 
 Este documento es el acuerdo entre el frontend (React + TypeScript) y el backend (Django REST Framework).
 Si alguna de las dos partes necesita cambiar algo de lo que aquí se describe, se actualiza este archivo **antes** de programar, se sube la versión del contrato y se avisa al equipo.
@@ -385,6 +385,7 @@ Un solo cálculo (`backend/operacion/cumplimiento.py`) alimenta el panel, los re
 | 1.0 | 15-11-2026 | Primera versión: autenticación, clientes, nómina, carpetas, documentos, formatos con versiones y registros con validación. |
 | 1.1 | 29-11-2026 | Reunión con la clienta: subida de documentos escaneados, observaciones con fecha "actualizar hasta", campo `escaneo` y `codigo_ref` en formatos. |
 | 1.2 | 29-11-2026 | RF_01 login con RUT de empresa y bloqueo 5/15 min; RF_04 crear/editar/desactivar usuarios; RF_05 carpetas por empresa (crear, renombrar, eliminar vacía) y filtros; RF_06 carga masiva con validación por archivo. |
+| 2.8 | 22-12-2026 | Un dato mal escrito (texto donde va un número, texto demasiado largo, cuerpo que no es un objeto JSON) responde `400` con `detail`, nunca `500`. `PATCH /formatos/<id>/` valida el departamento y los largos. El tope por archivo se informa como 10 MB. |
 | 2.7 | 22-12-2026 | Registros: `automaticos.momento` y `enviado`; `creado`, `revisar_hora` y `hora_dispositivo` en `automaticos`; `fecha_jornada` también para lo llenado sin conexión otro día; `400` ante fechas futuras. |
 | 2.6 | 22-12-2026 | Sección 5.7: capacitaciones con prueba y reinducciones; negativa registrada por el trabajador y resuelta por el prevencionista; PDF del cierre, `programadas` y `justificados`; cargos, procedimiento y documentos por tarea; el prevencionista gestiona faenas; edición y baja de trabajadores; `correcta` ya no se envía en los formatos, salvo a `SUPER_ADMIN`. |
 | 2.5 | 22-12-2026 | Sección 5.6: un solo cálculo de cumplimiento, `nivel=panel` y `nivel=carpeta`; requisitos con base legal, alcance, vigencia, edición, reactivación, historial y lista por trabajador; `estado` y `tipo` en documentos; tareas de hoy atrasadas según su hora. |

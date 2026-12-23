@@ -5,7 +5,7 @@
 | **Fecha** | 22-12-2026 |
 | **Punto de partida** | rama `main`, commit `ad5f58c` |
 | **Basada en** | [INFORME_BRECHAS_2.md](INFORME_BRECHAS_2.md): hallazgos B-01 a B-40 y tareas 1 a 38 |
-| **Estado** | Aprobada el 22-12-2026. Etapas 0 a 6 terminadas en la rama `cierre-final` |
+| **Estado** | Aprobada el 22-12-2026. Etapas 0 a 7 terminadas en la rama `cierre-final` |
 
 ## Resumen
 
@@ -246,17 +246,25 @@ Las rutas usan las abreviaturas del informe: `op/` = `backend/operacion/`, `us/`
 
 ### Etapa 7 · Publicación, respaldos y rendimiento
 
-- [ ] **Tarea 27 (B-27).** Respetar `X-Forwarded-Proto` en nginx y dejar lista la configuración con certificado. `frontend/nginx.conf`, `compose.produccion.yml`
-- [ ] **Tarea 30 (B-38).** Un comando que carga solo los formatos, sin faenas ni trabajadores ficticios y sin pisar cambios del administrador. `op/management/commands/`
-- [ ] **Tarea 31 (B-30).** Excluir `respaldos/` de git y probar un respaldo y su restauración en el entorno local, midiendo el tiempo. `scripts/`, `.gitignore`
-- [ ] **Tarea 32 (B-34).** Responder 400 ante parámetros inválidos y corregir el mensaje de 10 MB. `op/api*.py`, `us/almacenamiento_documental.py`
-- [ ] **Tarea 33 (RNF_05).** Ejecutar la prueba de 50 usuarios en el entorno local y guardar los resultados.
+- [x] **Tarea 27 (B-27).** Respetar `X-Forwarded-Proto` en nginx y dejar lista la configuración con certificado. `frontend/nginx.conf`, `compose.produccion.yml`
+- [x] **Tarea 30 (B-38).** Un comando que carga solo los formatos, sin faenas ni trabajadores ficticios y sin pisar cambios del administrador. `op/management/commands/`
+- [x] **Tarea 31 (B-30).** Excluir `respaldos/` de git y probar un respaldo y su restauración en el entorno local, midiendo el tiempo. `scripts/`, `.gitignore`
+- [x] **Tarea 32 (B-34).** Responder 400 ante parámetros inválidos y corregir el mensaje de 10 MB. `op/api*.py`, `us/almacenamiento_documental.py`
+- [x] **Tarea 33 (RNF_05).** Ejecutar la prueba de 50 usuarios en el entorno local y guardar los resultados.
 
 **Termina cuando:**
 
 - con HTTPS simulado, la API responde sin redirecciones repetidas;
 - la base y los documentos se restauran completos;
 - el 95 % de las páginas principales responde en menos de 3 segundos con 50 usuarios. Es una medición local: no garantiza el resultado en el servidor.
+
+**Resultado (22-12-2026):** se cumplen las tres condiciones. Backend 322/322.
+
+- **HTTPS:** con Caddy, nginx y Django reales y un certificado local, la API responde sin redirecciones.
+- **Respaldo:** 17 a 20 s. Restauración: 32 s. Las 38 tablas quedaron idénticas y los 1.500 documentos conservaron su huella.
+- **Carga:** el 95 % de las páginas respondió en 2,25 s, sin fallas. La primera medición dio 33 s; la causa eran miles de consultas repetidas y se corrigió. [Detalle](../docs/pruebas/evidencias/carga_50_usuarios.md).
+
+**Queda para el servidor real:** obtener el certificado con el dominio, programar el respaldo con cron, guardar una copia fuera del servidor y repetir la prueba de carga.
 
 ### Etapa 8 · Pruebas finales y documentación
 

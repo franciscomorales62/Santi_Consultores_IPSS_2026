@@ -8,6 +8,7 @@ import base64
 import binascii
 from datetime import date
 
+from django.core.exceptions import ValidationError as DatosInvalidos
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
 from django.db.models import F, Q
@@ -17,11 +18,12 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.exceptions import APIException, NotFound, PermissionDenied, ValidationError
-from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from config.api_errores import ObjetoJSONParser
 from usuarios.estructura_documental import (
     ArchivoAlterado, DocumentoCargaSerializer, entregar_documento, guardar_documento,
 )
@@ -63,6 +65,10 @@ def _cambios(request, empresa):
 def error(mensaje, codigo=400):
     exc = ValidationError if codigo == 400 else PermissionDenied if codigo == 403 else NotFound
     raise exc({'detail': mensaje} if codigo == 400 else mensaje)
+
+
+def lista(valor):
+    return valor if isinstance(valor, list) else []
 
 
 def nombre_de(usuario):
@@ -198,7 +204,7 @@ class TrabajadoresView(APIView):
 # ---------------------------------------------------------------------------
 
 def departamento_de(empresa, codigo_pauta):
-    if codigo_pauta not in A_CODIGO_BACKEND:
+    if not isinstance(codigo_pauta, str) or codigo_pauta not in A_CODIGO_BACKEND:
         error('Departamento no válido')
     return Departamento.objects.get_or_create(empresa=empresa, codigo=A_CODIGO_BACKEND[codigo_pauta])[0]
 
@@ -456,7 +462,7 @@ class DocumentosView(APIView):
             error('Indica el nombre del documento')
         if not d.get('carpeta'):
             error('Elige la carpeta de destino')
-        archivos = [a for a in d.get('archivos') or [] if isinstance(a, str) and a.startswith('data:')]
+        archivos = [a for a in lista(d.get('archivos')) if isinstance(a, str) and a.startswith('data:')]
         if not archivos:
             error('Adjunta el documento escaneado')
         if len(archivos) > 1:
@@ -516,7 +522,7 @@ class CargaMasivaView(APIView):
     Acepta multipart/form-data (archivos reales, lo que usa el frontend) o JSON con archivos en base64.
     """
     permission_classes = (IsAuthenticated,)
-    parser_classes = (MultiPartParser, FormParser, JSONParser)
+    parser_classes = (MultiPartParser, FormParser, ObjetoJSONParser)
 
     def post(self, request):
         d = request.data
@@ -524,7 +530,7 @@ class CargaMasivaView(APIView):
         if not puede(request.user, SUPER_ADMIN, GERENTE, SUPERVISOR, PREVENCIONISTA):
             error('Tu rol no puede cargar documentos', 403)
         subidos = request.FILES.getlist('archivos')
-        archivos = [{'nombre': f.name, 'archivo': f} for f in subidos] or list(d.get('archivos') or [])
+        archivos = [{'nombre': f.name, 'archivo': f} for f in subidos] or [a for a in lista(d.get('archivos')) if isinstance(a, dict)]
         if not archivos:
             error('Selecciona al menos un archivo')
         if len(archivos) > MAX_ARCHIVOS_LOTE:
@@ -656,7 +662,16 @@ def aplicar_ficha(formato, datos):
         error('Ya existe un formato con ese código')
     if not CarpetaBase.objects.filter(pk=formato.carpeta_id).exists():
         error('Elige la carpeta del formato')
-    formato.codigo_ref = formato.codigo_ref or ''
+    for campo in ('codigo_ref', 'llena', 'firma', 'valida', 'evidencia'):
+        setattr(formato, campo, getattr(formato, campo) or '')
+    if not isinstance(formato.captura, list):
+        error('La forma de captura no es válida')
+    try:
+        # B-34: departamento, largos y tipos según el modelo.
+        formato.full_clean(exclude=('captura', 'carpeta'))
+    except DatosInvalidos as e:
+        campo, mensajes = next(iter(e.message_dict.items()))
+        error(f'{campo}: {mensajes[0]}')
     formato.save()
     return formato
 
@@ -912,7 +927,7 @@ class RegistrosView(APIView):
             raise ValidationError({'detail': 'El registro tiene campos incompletos', 'errores': errores})
         # H-06: los trabajadores deben ser de la nómina de esta empresa.
         usados = {str(x) for x in ids_trabajador(version.campos, valores)}
-        automaticos = dict(d.get('automaticos') or {})
+        automaticos = dict(d['automaticos']) if isinstance(d.get('automaticos'), dict) else {}
         ahora = timezone.localtime()
         momento, revisar = momento_de_creacion(automaticos, d.get('enviado'), ahora)
         dia = timezone.localdate(momento)

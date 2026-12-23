@@ -10,18 +10,19 @@
 | **Etapa 3** | commit `29c9adb` |
 | **Etapa 4** | commit `3f6c72b` |
 | **Etapa 5** | commit `29927be` |
-| **Etapa 6** | commit `feat: etapa 6 de la hoja de ruta` |
-| **Pendiente** | Etapas 7 y 8 de la [hoja de ruta](HOJA_DE_RUTA.md) |
+| **Etapa 6** | commit `90d2010` |
+| **Etapa 7** | commit `feat: etapa 7 de la hoja de ruta` |
+| **Pendiente** | Etapa 8 de la [hoja de ruta](HOJA_DE_RUTA.md) |
 
 Bitácora resumida de lo trabajado en el código: qué cambió, qué mejoró y qué se eliminó. Se agrega una sección al terminar cada etapa. Los códigos `B-xx` corresponden a los hallazgos del [informe de brechas](INFORME_BRECHAS_2.md).
 
 ## Resumen
 
-| | Inicio | Etapa 1 | Etapa 2 | Etapa 3 | Etapa 4 | Etapa 5 | Etapa 6 |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| Pruebas del backend | 216 | 228 | 241 | 262 | 282 | 305 | 311 |
-| Pruebas del frontend | 191 | 204 | 209 | 219 | 226 | 238 | 246 |
-| Hallazgos resueltos | – | B-01, B-02, B-05, B-06, B-28, B-36, B-41 y parte de B-20 | B-03, B-04, B-12, B-13, B-19, B-37 y el resto de B-20 | B-08, B-09, B-10, B-11, B-26, B-29, B-31, B-32, B-33, B-35 y el resto de B-12 | B-07, B-14, B-15, B-16 y B-18 | B-17, B-21, B-22 y B-23 | B-24 y B-25 |
+| | Inicio | Etapa 1 | Etapa 2 | Etapa 3 | Etapa 4 | Etapa 5 | Etapa 6 | Etapa 7 |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| Pruebas del backend | 216 | 228 | 241 | 262 | 282 | 305 | 311 | 322 |
+| Pruebas del frontend | 191 | 204 | 209 | 219 | 226 | 238 | 246 | 246 |
+| Hallazgos resueltos | – | B-01, B-02, B-05, B-06, B-28, B-36, B-41 y parte de B-20 | B-03, B-04, B-12, B-13, B-19, B-37 y el resto de B-20 | B-08, B-09, B-10, B-11, B-26, B-29, B-31, B-32, B-33, B-35 y el resto de B-12 | B-07, B-14, B-15, B-16 y B-18 | B-17, B-21, B-22 y B-23 | B-24 y B-25 | B-27, B-30, B-34 y B-38 |
 
 - No se eliminó ningún archivo del proyecto. Se reemplazaron o quitaron partes del código, detalladas en cada etapa.
 - El archivo de estilos `frontend/src/index.css` no cambió, y no se agregaron librerías.
@@ -300,6 +301,49 @@ Sin migraciones: se reutiliza el campo `fecha_jornada`.
 
 ---
 
+## Etapa 7 · Publicación, respaldos y rendimiento
+
+### Cambios y mejoras
+
+| Tema | Antes | Ahora | Código principal |
+|---|---|---|---|
+| **B-27** HTTPS | nginx ocultaba el protocolo y Django redirigía sin fin | nginx conserva el `https` del proxy. Certificado automático con Caddy | `nginx.conf`, `compose.https.yml`, `despliegue/Caddyfile` |
+| **B-38** Carga de formatos | Solo con el comando de la demo, que creaba datos ficticios y pisaba cambios | Comando propio, repetible: solo crea los formatos que faltan | `cargar_formatos.py` |
+| **B-30** Respaldo | Un respaldo cortado quedaba como válido, y git no excluía los archivos | Se comprueba antes de guardarlo. `respaldos/` y `*.tgz` quedan fuera de git | `respaldo.sh`, `.gitignore` |
+| **B-30** Restauración | Si fallaba a medias, la base quedaba incompleta | Pide confirmación, lee el respaldo completo antes de empezar y reemplaza todo en una sola transacción | `restaurar.sh` |
+| **B-34** Datos mal escritos | Respondían 500 | Responden 400 con un mensaje, en toda la API | `api_errores.py`; `api.py`: `aplicar_ficha`, `lista` |
+| **RNF_05** Carga | Abrir Documentos con 1.500 archivos hacía 3.013 consultas y tomaba 10 s | 10 consultas y 0,7 s | `permisos_empresa.py`: `grupos_de`; `autenticacion.py` |
+
+- Con 50 usuarios, el 95 % de las páginas pasó de 33 a 2,25 segundos.
+- Se reutilizan las conexiones a la base, nginx comprime las respuestas y la cantidad de procesos se define con `GUNICORN_WORKERS`.
+- Un texto muy largo dentro de una tabla impedía generar el PDF del registro. Ahora la fila continúa en la página siguiente (`pdf_registro.py`: `Table`).
+- El aviso de tamaño indica 10 MB, el límite real; antes decía 20 MiB.
+- El script de carga recorre las mismas consultas que cada pantalla y ya no contiene una contraseña.
+
+### Eliminado o reemplazado
+
+- La carga de formatos dentro de `cargar_operacion_demo.py`: usa la misma función que `cargar_formatos`.
+- La lectura de `.env` en los scripts de respaldo, que podía fallar con claves que tuvieran símbolos. Se usan las variables del contenedor.
+
+### Archivos nuevos
+
+| Archivo | Para qué sirve |
+|---|---|
+| `compose.https.yml`, `despliegue/Caddyfile` | Publicación con certificado |
+| `backend/config/api_errores.py` | Errores 400 por datos mal escritos |
+| `backend/operacion/management/commands/cargar_formatos.py` | Formatos sin datos ficticios |
+| `backend/operacion/tests_etapa7.py` | Pruebas: prueba cada dato de la API con valores inválidos |
+| `docs/pruebas/evidencias/carga_50_usuarios.md` | Resultados de carga y de restauración |
+
+Sin migraciones ni cambios en las pantallas.
+
+### Límites
+
+- Las mediciones son locales. El margen de la prueba de carga (2,25 de 3 segundos) depende de los núcleos del servidor.
+- El certificado se probó con uno local; el de Let's Encrypt requiere el dominio real.
+
+---
+
 ## Antes de publicar
 
 1. Enviar los registros pendientes de todos los dispositivos. Las asistencias "Presente" sin firma y los adjuntos antiguos guardados solo con su nombre serán rechazados.
@@ -308,8 +352,8 @@ Sin migraciones: se reutiliza el campo `fecha_jornada`.
 4. Revisar que cada trabajador con cuenta tenga una ficha en la nómina con el mismo RUT.
 5. Resolver los documentos "Por asignar".
 6. Avisar que todas las personas tendrán que iniciar sesión de nuevo una vez.
-7. Usar HTTPS. Sin él, la app no se puede abrir sin señal y los registros pendientes se guardan sin cifrar en el dispositivo.
-8. Si hay un proxy con certificado delante de nginx, definir `DJANGO_PROXIES=2`.
+7. Usar HTTPS: definir `SANTIAPP_DOMINIO` en `.env` y levantar con `compose.https.yml`. Sin él, la app no se puede abrir sin señal y los registros pendientes se guardan sin cifrar en el dispositivo.
+8. Si se usa otro proxy con certificado en vez de `compose.https.yml`, definir `DJANGO_HTTPS=true` y `DJANGO_PROXIES=2`.
 9. Avisar a la clienta que los porcentajes van a cambiar: ahora se cuentan los documentos que faltan.
 10. Programar en el calendario las tareas de cada faena. Un formato diario sin programar aparece como "Cuando corresponda".
 11. Revisar el departamento y el alcance de los requisitos existentes: quedan en Administración y por empresa.
@@ -319,6 +363,9 @@ Sin migraciones: se reutiliza el campo `fecha_jornada`.
 14. Crear al menos una capacitación por empresa. Sin ella no se puede registrar `SC-PRP-CAP-01`.
 15. Si `SC-PRP-CAP-01` se había modificado a mano, la migración no lo toca: hay que marcar en su prueba "Usar la prueba de la capacitación que se elija al llenar".
 16. Pedir a cada supervisor y prevencionista que ingrese una vez con señal en su dispositivo: desde entonces podrá trabajar sin conexión.
+17. En una instalación real, cargar los formatos con `cargar_formatos`, nunca con `cargar_operacion_demo`.
+18. Programar el respaldo diario y guardar una copia fuera del servidor.
+19. Ajustar `GUNICORN_WORKERS` a los núcleos del servidor y repetir la prueba de carga.
 
 **Por confirmar con la clienta:**
 

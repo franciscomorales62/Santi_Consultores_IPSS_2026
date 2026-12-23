@@ -10,16 +10,22 @@ ROLES_CLIENTE = (GERENTE, *ROLES_DELEGABLES)
 ROLES = (SUPER_ADMIN, *ROLES_CLIENTE)
 
 
+def grupos_de(usuario):
+    """Nombres de sus grupos. Se leen con `all()` para aprovechar los que ya cargó la autenticación (RNF_05):
+    con `filter()` se consultaría la base cada vez, por ejemplo una por cada fila de una lista."""
+    return {g.name for g in usuario.groups.all()}
+
+
 def es_administrador_santi(usuario):
     return usuario.is_authenticated and usuario.is_active and (
-        usuario.is_superuser or usuario.groups.filter(name=SUPER_ADMIN).exists()
+        usuario.is_superuser or SUPER_ADMIN in grupos_de(usuario)
     )
 
 
 def empresa_gerente(usuario):
     if not usuario.is_authenticated or not usuario.is_active:
         return None
-    if not usuario.groups.filter(name=GERENTE).exists():
+    if GERENTE not in grupos_de(usuario):
         return None
     vinculo = getattr(usuario, 'vinculo_empresa', None)
     if vinculo and vinculo.empresa.activa:
@@ -33,8 +39,7 @@ def gerente_puede_editar(solicitante, objetivo, empresa):
     vinculo = getattr(objetivo, 'vinculo_empresa', None)
     if vinculo is None or vinculo.empresa_id != empresa.pk:
         return False
-    grupos = {grupo.name for grupo in objetivo.groups.all()}
-    return grupos.issubset(set(ROLES_DELEGABLES))
+    return grupos_de(objetivo).issubset(set(ROLES_DELEGABLES))
 
 
 def roles_asignables(solicitante):
@@ -72,7 +77,7 @@ def rol_de(usuario):
     """Rol de la pauta de una cuenta (el primero que tenga)."""
     if es_administrador_santi(usuario):
         return SUPER_ADMIN
-    grupos = set(usuario.groups.values_list('name', flat=True))
+    grupos = grupos_de(usuario)
     return next((r for r in ROLES_CLIENTE if r in grupos), None)
 
 

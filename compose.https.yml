@@ -1,0 +1,36 @@
+# Publicación con certificado TLS (RNF_01). Se usa junto con compose.produccion.yml:
+#   1. El dominio debe apuntar al servidor, con los puertos 80 y 443 abiertos.
+#   2. En .env:  SANTIAPP_DOMINIO=santiapp.ejemplo.cl
+#   3. docker compose -f compose.produccion.yml -f compose.https.yml up -d --build
+# Requiere Docker Compose 2.24 o posterior (por "!reset").
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      SANTIAPP_DOMINIO: ${SANTIAPP_DOMINIO:?Falta SANTIAPP_DOMINIO en .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./despliegue/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Conserva los certificados: Let's Encrypt limita cuántos se pueden pedir por semana.
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - frontend
+
+  # Solo se entra por Caddy.
+  frontend:
+    ports: !reset []
+
+  backend:
+    environment:
+      DJANGO_HTTPS: "true"
+      DJANGO_PROXIES: "2"
+      DJANGO_ALLOWED_HOSTS: ${SANTIAPP_DOMINIO}
+      SANTIAPP_PUBLIC_URL: https://${SANTIAPP_DOMINIO}/
+
+volumes:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,11 @@
+# RNF_01: certificado TLS automático (Let's Encrypt) delante de nginx. Lo usa compose.https.yml.
+# Caddy redirige http → https, renueva el certificado y envía X-Forwarded-Proto, sin aceptar el que mande el navegador.
+{$SANTIAPP_DOMINIO} {
+	encode gzip
+	header Strict-Transport-Security "max-age=31536000"
+	# Carga masiva: el mismo límite que nginx.
+	request_body {
+		max_size 200MB
+	}
+	reverse_proxy frontend:80
+}

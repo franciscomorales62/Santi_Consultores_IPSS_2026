@@ -34,7 +34,7 @@ services:
       db:
         condition: service_healthy
     # Sin "ports": solo se accede a través de nginx.
-    command: sh -c "python manage.py migrate --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3 --timeout 120"
+    command: sh -c "python manage.py migrate --noinput && gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers $${GUNICORN_WORKERS:-3} --timeout 120"
 
   frontend:
     build:

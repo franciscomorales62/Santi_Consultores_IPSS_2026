@@ -19,7 +19,8 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import LETTER
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import cm
-from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, TableStyle
+from reportlab.platypus import Table as TablaBase
 
 from .horario import creado_en, llego_despues
 from .models import Registro, TrabajadorNomina, VersionFormato
@@ -35,6 +36,12 @@ GRIS = colors.HexColor('#f1f4f6')
 NOMBRE_ESTADO = {'ENVIADO': 'Enviado (pendiente de validación)', 'APROBADO': 'Aprobado', 'RECHAZADO': 'Rechazado'}
 
 _base = getSampleStyleSheet()
+class Table(TablaBase):
+    """Una fila más alta que la página continúa en la siguiente. Sin esto, un texto muy largo impedía generar el PDF."""
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **{'splitInRow': 1, **kwargs})
+
+
 TITULO = ParagraphStyle('titulo', parent=_base['Title'], fontSize=15, textColor=AZUL, spaceAfter=4)
 SUB = ParagraphStyle('sub', parent=_base['Normal'], fontSize=9, textColor=colors.HexColor('#555555'))
 H = ParagraphStyle('h', parent=_base['Heading3'], fontSize=11, textColor=AZUL, spaceBefore=10, spaceAfter=4)

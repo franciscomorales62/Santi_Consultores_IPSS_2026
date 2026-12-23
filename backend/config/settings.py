@@ -88,6 +88,9 @@ DATABASES = {
         'PASSWORD': os.environ.get('POSTGRES_PASSWORD'),
         'HOST': os.environ.get('POSTGRES_HOST', 'db'),
         'PORT': os.environ.get('POSTGRES_PORT', '5432'),
+        # RNF_05: reutiliza la conexión entre solicitudes y comprueba que siga viva.
+        'CONN_MAX_AGE': 60,
+        'CONN_HEALTH_CHECKS': True,
     }
 }
 
@@ -143,6 +146,13 @@ REST_FRAMEWORK = {
         # B-05: rechaza las operaciones mientras la cuenta tenga la clave inicial.
         'usuarios.autenticacion.SesionAutenticacion',
         'rest_framework.authentication.SessionAuthentication',
+    ],
+    # B-34: los datos mal escritos responden 400 con un mensaje, no 500.
+    'EXCEPTION_HANDLER': 'config.api_errores.manejar',
+    'DEFAULT_PARSER_CLASSES': [
+        'config.api_errores.ObjetoJSONParser',
+        'rest_framework.parsers.FormParser',
+        'rest_framework.parsers.MultiPartParser',
     ],
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.IsAuthenticated',

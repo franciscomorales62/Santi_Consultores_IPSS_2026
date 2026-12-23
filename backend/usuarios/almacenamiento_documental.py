@@ -7,6 +7,7 @@ from rest_framework.exceptions import ValidationError
 
 # EA1 (RF_06): hasta 10 MB por archivo.
 MAX_ARCHIVO_BYTES = 10 * 1024 * 1024
+MENSAJE_TAMANO = f'El archivo supera el máximo de {MAX_ARCHIVO_BYTES // 1024 ** 2} MB.'
 
 MAX_ENTRADAS_OFFICE = 10000
 MAX_EXPANSION_OFFICE = 200 * 1024 * 1024
@@ -149,9 +150,7 @@ def procesar_archivo(archivo):
         error_archivo('El archivo esta vacio.')
 
     if archivo.size > MAX_ARCHIVO_BYTES:
-        error_archivo(
-            'El archivo supera el limite de 20 MiB.'
-        )
+        error_archivo(MENSAJE_TAMANO)
 
     validar_contenido(archivo, extension)
 
@@ -165,9 +164,7 @@ def procesar_archivo(archivo):
             tamano_real += len(bloque)
 
             if tamano_real > MAX_ARCHIVO_BYTES:
-                error_archivo(
-                    'El archivo supera el limite de 20 MiB.'
-                )
+                error_archivo(MENSAJE_TAMANO)
 
             digest.update(bloque)
 
