@@ -129,8 +129,12 @@ class Registro(models.Model):
     documento = models.OneToOneField(Documento, on_delete=models.SET_NULL, null=True, blank=True, related_name='registro')
     # RNF_03: huella SHA-256 guardada al crear el registro (permite detectar alteraciones posteriores).
     hash_sha256 = models.CharField(max_length=64, blank=True, default='')
-    # B-26: qué datos cubre la huella (1: valores y datos automáticos; 2: además autor, empresa, faena, versión y fecha).
+    # B-26: qué datos cubre la huella (1: valores y datos automáticos; 2: además autor, empresa, faena, versión y fecha;
+    # 3: además la identidad de quienes firman y de quien valida).
     huella_version = models.PositiveSmallIntegerField(default=1)
+    # RF_10 (F-01): nombre, RUT y cargo que tenía cada trabajador al enviar el registro, por id de su ficha.
+    firmantes = models.JSONField(default=dict, blank=True)
+    validador_nombre = models.CharField(max_length=310, blank=True, default='')
     # Huella de la aprobación o el rechazo: estado, motivo, validador y fecha.
     hash_validacion = models.CharField(max_length=64, blank=True, default='')
     # B-08: registro rechazado que este corrige. El original se conserva sin cambios.

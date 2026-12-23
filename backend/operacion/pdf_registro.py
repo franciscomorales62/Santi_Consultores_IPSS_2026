@@ -86,6 +86,11 @@ def _trabajador(valor, cache):
     if not valor:
         return '—'
     if valor not in cache:
+        fijo = cache.get('__firmantes', {}).get(str(valor))
+        if fijo:
+            # RF_10 (F-01): quien firmó se muestra como estaba al firmar, aunque su ficha cambie después.
+            cache[valor] = f'{fijo["nombre"]} · {fijo["rut"]} · {fijo["cargo"]}'
+            return cache[valor]
         # H-06: solo la nómina de la empresa del registro.
         t = TrabajadorNomina.objects.filter(pk=valor, empresa_id=cache.get('__empresa')).first() if str(valor).isdigit() else None
         cache[valor] = f'{t.nombre} · {t.rut} · {t.cargo}' if t else str(valor)
@@ -183,6 +188,8 @@ def huella(registro):
             'servicio': registro.servicio_id, 'usuario': registro.usuario_id, 'creado': _iso(registro.creado),
             'fecha_jornada': str(registro.fecha_jornada or ''), 'corrige': registro.corrige_id,
             'id_cliente': registro.id_cliente, 'resultado': registro.resultado})
+        if registro.huella_version >= 3:
+            contenido['firmantes'] = registro.firmantes
         if registro.capacitacion_id:
             c = registro.capacitacion
             contenido['capacitacion'] = {'id': c.pk, 'tema': c.tema, 'contenido': c.contenido, 'preguntas': c.preguntas,
@@ -193,6 +200,8 @@ def huella(registro):
 def huella_validacion(registro):
     contenido = {'registro': registro.hash_sha256, 'id': registro.pk, 'estado': registro.estado, 'motivo': registro.motivo,
                  'validado_por': registro.validado_por_id, 'fecha': _iso(registro.fecha_validacion)}
+    if registro.huella_version >= 3:
+        contenido['validador_nombre'] = registro.validador_nombre
     if hasattr(registro, 'resolucion'):
         # RF_15: la decisión, su evaluación y la firma también quedan cubiertas.
         r = registro.resolucion
@@ -290,7 +299,7 @@ def generar_pdf(registro):
     version = VersionFormato.objects.filter(formato=registro.formato, version=registro.version).first()
     campos = con_capacitacion(version.campos, registro.capacitacion) if version else []
     formato, empresa, servicio = registro.formato, registro.empresa, registro.servicio
-    cache = {'__empresa': registro.empresa_id}
+    cache = {'__empresa': registro.empresa_id, '__firmantes': registro.firmantes}
     local = timezone.localtime(registro.creado)
 
     h = []
@@ -308,7 +317,7 @@ def generar_pdf(registro):
         *([['Llenado en el dispositivo', f'{creado_en(registro):%d-%m-%Y %H:%M}']] if llego_despues(registro) else []),
         *([['Hora por revisar', f'El dispositivo marcaba {registro.automaticos.get("hora_dispositivo") or "—"}']]
           if registro.automaticos.get('revisar_hora') else []),
-        ['Registrado por', nombre(registro.usuario)],
+        ['Registrado por', (registro.automaticos or {}).get('usuario') or nombre(registro.usuario)],
         ['Estado', NOMBRE_ESTADO.get(registro.estado, registro.estado)],
     ]
     if registro.capacitacion:
@@ -316,7 +325,7 @@ def generar_pdf(registro):
         ficha.append(['Contenido', registro.capacitacion.contenido])
     if registro.validado_por_id:
         fv = timezone.localtime(registro.fecha_validacion).strftime('%d-%m-%Y %H:%M') if registro.fecha_validacion else '—'
-        ficha.append(['Validado por', f'{nombre(registro.validado_por)} el {fv}'])
+        ficha.append(['Validado por', f'{registro.validador_nombre or nombre(registro.validado_por)} el {fv}'])
     if registro.corrige_id:
         ficha.append(['Corrige al registro', f'Folio N.º {registro.corrige_id:06d}, del {registro.fecha_jornada:%d-%m-%Y}'])
     if registro.motivo:
@@ -359,7 +368,7 @@ def generar_pdf(registro):
         h.append(KeepTogether([
             Paragraph('Resolución del prevencionista', H),
             _ficha([['Decisión', NOMBRE_DECISION[r.decision]], ['Evaluación', r.evaluacion], ['Medidas', r.medidas or '—'],
-                    ['Resuelta por', f'{nombre(r.usuario)} el {timezone.localtime(r.fecha):%d-%m-%Y %H:%M}']]),
+                    ['Resuelta por', f'{registro.validador_nombre or nombre(r.usuario)} el {timezone.localtime(r.fecha):%d-%m-%Y %H:%M}']]),
             Paragraph('Firma', N), _imagen(r.firma, 5 * cm, 1.8 * cm) or Paragraph('Sin firma', CHICO)]))
 
     h.append(Spacer(1, 14))

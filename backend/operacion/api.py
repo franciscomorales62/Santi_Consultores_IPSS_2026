@@ -789,7 +789,7 @@ def registro_json(r, usuario=None, resumen=False):
             'creado': r.creado.isoformat() if r.creado else None,
             'corrige': r.corrige_id, 'correccion': correccion,
             'fecha_jornada': r.fecha_jornada.isoformat() if r.fecha_jornada else None,
-            'validado_por': nombre_de(r.validado_por) if r.validado_por else None,
+            'validado_por': r.validador_nombre or (nombre_de(r.validado_por) if r.validado_por else None),
             'capacitacion_id': r.capacitacion_id, 'tema': r.capacitacion.tema if r.capacitacion else None,
             'decision': r.resolucion.decision if hasattr(r, 'resolucion') else None}
 
@@ -927,6 +927,7 @@ class RegistrosView(APIView):
             raise ValidationError({'detail': 'El registro tiene campos incompletos', 'errores': errores})
         # H-06: los trabajadores deben ser de la nómina de esta empresa.
         usados = {str(x) for x in ids_trabajador(version.campos, valores)}
+        firmantes = {}
         automaticos = dict(d['automaticos']) if isinstance(d.get('automaticos'), dict) else {}
         ahora = timezone.localtime()
         momento, revisar = momento_de_creacion(automaticos, d.get('enviado'), ahora)
@@ -935,6 +936,7 @@ class RegistrosView(APIView):
             fichas = {str(t.id): t for t in TrabajadorNomina.objects.filter(empresa=empresa)}
             if not usados <= set(fichas):
                 error('Hay trabajadores que no pertenecen a la nómina de la empresa')
+            firmantes = {i: {'nombre': fichas[i].nombre, 'rut': fichas[i].rut, 'cargo': fichas[i].cargo} for i in usados}
             if original is None:
                 de_baja_en_registro(usados, fichas, dia if automaticos.get('hora') or automaticos.get('momento') else automaticos.get('fecha'), ahora.date())
         if puede(usuario, TRABAJADOR):
@@ -955,7 +957,7 @@ class RegistrosView(APIView):
             documento.trabajadores.set(TrabajadorNomina.objects.filter(empresa=empresa, id__in=usados))
             registro = Registro(formato=formato, version=version.version, empresa=empresa, servicio=servicio,
                                 usuario=usuario, valores=valores, automaticos=automaticos, documento=documento,
-                                id_cliente=id_cliente, resultado=resultados_prueba(campos, valores), huella_version=2,
+                                id_cliente=id_cliente, resultado=resultados_prueba(campos, valores), huella_version=3, firmantes=firmantes,
                                 capacitacion=capacitacion, fecha_jornada=dia if dia != ahora.date() else None)
             if original is not None:
                 registro.corrige = original
@@ -969,7 +971,7 @@ class RegistrosView(APIView):
             except IntegrityError:
                 raise Conflicto('Este registro ya fue enviado')
             # La huella se calcula sobre lo que quedó guardado, incluida la fecha del servidor.
-            registro.refresh_from_db(fields=['valores', 'automaticos', 'resultado', 'creado'])
+            registro.refresh_from_db(fields=['valores', 'automaticos', 'resultado', 'firmantes', 'creado'])
             registro.hash_sha256 = huella(registro)
             registro.save(update_fields=['hash_sha256'])
         archivar_pdf(registro)
@@ -1004,9 +1006,10 @@ class ValidacionRegistroView(APIView):
             raise Conflicto('El registro ya fue validado')
         registro.estado, registro.motivo = estado, motivo
         registro.validado_por, registro.fecha_validacion = request.user, timezone.now()
+        registro.validador_nombre = nombre_de(request.user)
         from .pdf_registro import archivar_pdf, huella_validacion
         registro.hash_validacion = huella_validacion(registro)
-        registro.save(update_fields=['estado', 'motivo', 'validado_por', 'fecha_validacion', 'hash_validacion'])
+        registro.save(update_fields=['estado', 'motivo', 'validado_por', 'validador_nombre', 'fecha_validacion', 'hash_validacion'])
         archivar_pdf(registro)
         _auditar(request, estado, 'registro', registro.id, motivo, registro.empresa)
         _cambios(request, registro.empresa)

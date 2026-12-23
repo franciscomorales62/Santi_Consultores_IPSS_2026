@@ -882,7 +882,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
     },
     async buscarBitacora(f) {
       const todas = await this.listarBitacora()
-      return todas.filter((b) => (!f.usuario || b.usuario.toLowerCase().includes(f.usuario.toLowerCase()))
+      return todas.filter((b) => (!f.empresa || String(b.empresa_id) === f.empresa) && (!f.usuario || b.usuario.toLowerCase().includes(f.usuario.toLowerCase()))
         && (!f.desde || b.fecha.slice(0, 10) >= f.desde) && (!f.hasta || b.fecha.slice(0, 10) <= f.hasta)
         && (!f.accion || b.accion === f.accion))
     },

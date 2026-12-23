@@ -424,7 +424,7 @@ export interface EstadoCierre {
 }
 
 /** RF_12 CA2: filtros de la bitácora. */
-export interface FiltrosBitacora { usuario?: string; desde?: string; hasta?: string; accion?: string }
+export interface FiltrosBitacora { empresa?: string; usuario?: string; desde?: string; hasta?: string; accion?: string }
 
 // ---------------------------------------------------------------------------
 // Documentos y cumplimiento

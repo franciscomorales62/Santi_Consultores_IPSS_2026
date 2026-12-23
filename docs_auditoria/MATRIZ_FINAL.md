@@ -1,6 +1,6 @@
 # Matriz final de requerimientos
 
-Fecha: 22-12-2026 · Rama `cierre-final` · Reemplaza la matriz de la sección 1 del [informe de brechas](INFORME_BRECHAS_2.md).
+Fecha: 22-12-2026 · Rama `cierre-final` · Reemplaza la matriz de la sección 1 del [informe de brechas](INFORME_BRECHAS_2.md). Revisada por la [auditoría final](INFORME_IPSS.md), que lista los hallazgos menores pendientes.
 
 | | Cumplidos | Parciales | Pendientes |
 |---|:-:|:-:|:-:|
@@ -24,9 +24,9 @@ La columna "Prueba" indica dónde está la evidencia: `u/` = `backend/usuarios/`
 | RF_07 Requisitos y vencimientos | **Parcial** | `o/tests_etapa4.py` | El sistema está completo. Faltan la lista de la base legal (clienta) y la cuenta de correo para los avisos |
 | RF_08 Formularios de terreno | **Parcial** | `o/tests_etapa3.py`, E2E | 11 de 27 formatos se pueden usar. Falta el contenido de 16 y confirmar las preguntas de inspección |
 | RF_09 Capacitaciones | **Cumplido** | `o/tests_etapa5.py`, E2E | |
-| RF_10 Firma | **Cumplido** con alcance modificado | `o/tests_etapa3.py`, E2E | Firma manuscrita dibujada en pantalla. No hay solicitudes de firma a distancia ni firma electrónica (criterios 1 y 2 de la EA1), por decisión del proyecto |
+| RF_10 Firma | **Cumplido** con alcance modificado | `o/tests_etapa3.py`, `o/tests_identidad.py`, E2E | Firma manuscrita dibujada en pantalla. No hay solicitudes de firma a distancia ni firma electrónica (criterios 1 y 2 de la EA1), por decisión del proyecto |
 | RF_11 Panel de cumplimiento | **Cumplido** | `o/tests_etapa4.py`, E2E | |
-| RF_12 Auditoría | **Cumplido** | `o/tests_ea3.py`, `o/tests_cierre.py`, E2E | |
+| RF_12 Auditoría | **Cumplido** | `o/tests_ea3.py`, `o/tests_cierre.py`, `frontend/src/test/cierre_auditoria.test.tsx`, E2E | |
 | RF_13 Faenas | **Cumplido** | `o/tests_etapa5.py`, E2E | |
 | RF_14 Cierre diario | **Cumplido** | `o/tests_etapa5.py`, E2E | |
 | RF_15 Negativa a una tarea | **Cumplido** | `o/tests_etapa5.py`, E2E | |
@@ -38,7 +38,7 @@ La columna "Prueba" indica dónde está la evidencia: `u/` = `backend/usuarios/`
 |---|---|---|---|
 | RNF_01 Cifrado y credenciales | **Parcial** | HTTPS con certificado de Let's Encrypt en un VPS de prueba; TLS 1.0 y 1.1 rechazados. Claves de usuarios con hash. [Sin secretos en el repositorio](../docs/pruebas/evidencias/busqueda_de_claves.md) | Activar el cifrado del disco del servidor: la base y los documentos se guardan sin cifrar |
 | RNF_02 Aislamiento | **Cumplido** | 27 intentos cruzados, 0 accesos (meta: 20 casos o más) | — |
-| RNF_03 Integridad | **Cumplido** | Detecta cambios en respuestas, firmas, autor, faena, fecha y validación | — |
+| RNF_03 Integridad | **Cumplido** | Detecta cambios en respuestas, firmas, identidad de quien firma, autor, faena, fecha y validación | — |
 | RNF_04 Claves y sesiones | **Cumplido** | Rechaza las claves que no cumplen; cierra a los 30 minutos sin actividad | — |
 | RNF_05 Rendimiento | **Parcial** | Con 50 usuarios: 95 % de las páginas en 1,05 s; el panel se actualiza en 3,8 s como máximo. [Detalle](../docs/pruebas/evidencias/carga_50_usuarios.md) | Repetir en el servidor real |
 | RNF_06 Respaldos | **Parcial** | Restauración completa en 32 s (meta: 4 horas) | Programar el respaldo diario, guardar una copia externa y monitorear la disponibilidad |

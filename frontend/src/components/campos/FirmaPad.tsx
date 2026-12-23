@@ -4,6 +4,11 @@ const MIN_PUNTOS = 5
 /** B-10: mismo mínimo de trazo que exige el servidor (backend/operacion/reglas.py). */
 const MIN_PIXELES_TINTA = 30
 
+/** Tamaño del lienzo en el computador. En pantallas angostas mantiene esa definición, hasta el doble y medio de lo visible. */
+const ANCHO = 520
+const ALTO = 160
+const ESCALA_MAXIMA = 2.5
+
 /** Píxeles dibujados, contados igual que en el servidor. Null si el navegador no permite leer el lienzo. */
 function pixelesDeTinta(lienzo: HTMLCanvasElement | null): number | null {
   const ctx = lienzo?.getContext?.('2d')
@@ -24,23 +29,48 @@ export function FirmaPad({ valor, onCambio, etiqueta }: { valor: string | null; 
   // H-01: cuántos puntos se dibujaron; sin trazo no se puede aceptar la firma.
   const [puntos, setPuntos] = useState(0)
   const [corta, setCorta] = useState(false)
+  /** Píxeles del lienzo por cada píxel visible. */
+  const escala = useRef(1)
 
+  // F-07: el lienzo toma las proporciones con que se ve, para que la firma se guarde como se dibujó.
   useEffect(() => {
-    const c = lienzo.current
-    const ctx = c?.getContext?.('2d')
-    if (!c || !ctx) return
-    ctx.lineWidth = 2.2
-    ctx.lineCap = 'round'
-    ctx.strokeStyle = '#04324a'
+    let anchoVisible = 0
+    function ajustar() {
+      const c = lienzo.current
+      const ctx = c?.getContext?.('2d')
+      const ancho = c?.clientWidth || ANCHO
+      if (!c || !ctx || ancho === anchoVisible) return
+      const nueva = Math.min(ESCALA_MAXIMA, ANCHO / ancho)
+      // Al girar el teléfono se conserva lo dibujado; si la pantalla es más angosta, se reduce sin deformarlo.
+      let previo: HTMLCanvasElement | null = null
+      if (anchoVisible) {
+        previo = document.createElement('canvas')
+        previo.width = c.width
+        previo.height = c.height
+        previo.getContext('2d')?.drawImage(c, 0, 0)
+      }
+      const factor = previo ? Math.min(1, ancho / anchoVisible) * nueva / escala.current : 1
+      c.width = Math.round(ancho * nueva)
+      c.height = Math.round((c.clientHeight || ALTO) * nueva)
+      if (previo) ctx.drawImage(previo, 0, 0, previo.width * factor, previo.height * factor)
+      ctx.lineWidth = 2.2 * nueva
+      ctx.lineCap = 'round'
+      ctx.strokeStyle = '#04324a'
+      escala.current = nueva
+      anchoVisible = ancho
+    }
+    ajustar()
+    window.addEventListener('resize', ajustar)
+    return () => window.removeEventListener('resize', ajustar)
   }, [abierta])
 
-  /** H-02: escalas independientes en X e Y (en celular el ancho visible cambia, el alto no). */
+  /** H-02: del punto de la pantalla al del lienzo, sin contar el borde. */
   function punto(e: PointerEvent<HTMLCanvasElement>) {
     const c = e.currentTarget
     const r = c.getBoundingClientRect()
-    const sx = c.width / (r.width || c.width)
-    const sy = c.height / (r.height || c.height)
-    return [(e.clientX - r.left) * sx, (e.clientY - r.top) * sy] as const
+    const sx = c.width / (c.clientWidth || r.width || c.width)
+    const sy = c.height / (c.clientHeight || r.height || c.height)
+    return [(e.clientX - r.left - c.clientLeft) * sx, (e.clientY - r.top - c.clientTop) * sy] as const
   }
   function inicio(e: PointerEvent<HTMLCanvasElement>) {
     const ctx = e.currentTarget.getContext?.('2d')
@@ -72,7 +102,7 @@ export function FirmaPad({ valor, onCambio, etiqueta }: { valor: string | null; 
   function aceptar() {
     if (puntos < MIN_PUNTOS) return
     const tinta = pixelesDeTinta(lienzo.current)
-    if (tinta !== null && tinta < MIN_PIXELES_TINTA) return setCorta(true)
+    if (tinta !== null && tinta / escala.current ** 2 < MIN_PIXELES_TINTA) return setCorta(true)
     onCambio(lienzo.current?.toDataURL('image/png') ?? null)
     setAbierta(false)
     setPuntos(0)
@@ -92,7 +122,7 @@ export function FirmaPad({ valor, onCambio, etiqueta }: { valor: string | null; 
   return (
     <div className="firma-pad">
       <canvas
-        ref={lienzo} width={520} height={160} aria-label={`Área de firma: ${etiqueta}`}
+        ref={lienzo} width={ANCHO} height={ALTO} aria-label={`Área de firma: ${etiqueta}`}
         onPointerDown={inicio} onPointerMove={mover} onPointerUp={fin} onPointerLeave={fin}
       />
       <div className="acciones">

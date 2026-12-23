@@ -210,7 +210,7 @@ class HuellaTests(Etapa3Base):
         original = Registro.objects.filter(pk=rid).values().get()
         cambios = {'usuario_id': self.cuentas['Prevencionista'].pk, 'servicio_id': self.ajena.pk, 'version': 7,
                    'creado': timezone.now() - timedelta(days=2), 'fecha_jornada': HOY, 'resultado': {'x': 1},
-                   'automaticos': {}, 'valores': {'tema': 'otro'}, 'estado': 'APROBADO',
+                   'automaticos': {}, 'valores': {'tema': 'otro'}, 'estado': 'APROBADO', 'firmantes': {},
                    'formato_id': Formato.objects.exclude(pk=self.charla.pk).first().pk, 'huella_version': 1}
         for campo, valor in cambios.items():
             Registro.objects.filter(pk=rid).update(**{campo: valor})

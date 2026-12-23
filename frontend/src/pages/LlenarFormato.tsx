@@ -1,4 +1,4 @@
-import { useCallback, useState, type FormEvent } from 'react'
+import { useCallback, useRef, useState, type FormEvent } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ApiError } from '../api/types'
 import { useApi } from '../api/ApiContext'
@@ -48,9 +48,11 @@ function iniciales(campos: Campo[], nomina: Trabajador[], trabajadorId: number |
   return v
 }
 
-function Llenado({ formato, nomina, servicio, original, capacitacion, trabajadorId, volver }: {
+function Llenado({ formato, nomina, servicio, original, capacitacion, trabajadorId, volver, alLlenar }: {
   formato: Formato; nomina: Trabajador[]; servicio?: Servicio; original?: RegistroDetalle | null
   capacitacion?: Capacitacion; trabajadorId: number | null; volver: string
+  /** Avisa si hay algo escrito que todavía no se envía ni se guarda. */
+  alLlenar(pendiente: boolean): void
 }) {
   const [sinConexion, setSinConexion] = useState(false)
   // RF_16: un identificador por registro; si se reintenta o se sincroniza después, el servidor no lo duplica.
@@ -67,6 +69,7 @@ function Llenado({ formato, nomina, servicio, original, capacitacion, trabajador
   const [guardado, setGuardado] = useState<Registro | null>(null)
 
   function cambiar(id: string, valor: ValorCampo) {
+    alLlenar(true)
     const nuevos = { ...valores, [id]: valor }
     setValores((v) => ({ ...v, [id]: valor }))
     if (!Object.keys(errores).length) return
@@ -102,17 +105,20 @@ function Llenado({ formato, nomina, servicio, original, capacitacion, trabajador
       }
       if (sesionSinConexion || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
         await encolar(datos, usuario)
+        alLlenar(false)
         setSinConexion(true)
         return
       }
       try {
         setGuardado(await api.crearRegistro(datos))
+        alLlenar(false)
         // La copia sin señal pasa a mostrar esta tarea como realizada.
         actualizarCopia(api, usuario, true).catch(() => undefined)
       } catch (err) {
         // Sesión vencida mientras llenaba: el registro queda en el dispositivo y se envía al volver a ingresar.
         if (!esErrorDeRed(err) && !esSesionVencida(err)) throw err
         await encolar(datos, usuario)
+        alLlenar(false)
         setSinConexion(true)
       }
     } catch (err) {
@@ -227,6 +233,14 @@ export function LlenarFormato({ codigo }: { codigo?: string }) {
   // Al abrir una tarea del calendario, la faena ya viene elegida.
   const [elegida, setElegida] = useState<number | null>(Number(parametros.get('servicio')) || null)
   const [capacitacionId, setCapacitacionId] = useState<number | null>(Number(parametros.get('capacitacion')) || null)
+  // F-04: otra faena u otra capacitación abre un formulario nuevo. Si ya hay algo escrito, se pregunta antes.
+  const pendiente = useRef(false)
+  const alLlenar = (p: boolean) => { pendiente.current = p }
+  function cambiarDe(que: string, aplicar: () => void) {
+    if (pendiente.current && !window.confirm(`Si cambias ${que}, se borrará lo que llevas escrito, incluidas las firmas. ¿Quieres cambiarla?`)) return
+    pendiente.current = false
+    aplicar()
+  }
   if (cargando) return <p className="cargando">Cargando…</p>
   // Si falla una recarga (por ejemplo, al recuperar la señal), no se pierde lo que se está llenando.
   if (error && !datos) return <p className="error">{error}</p>
@@ -257,25 +271,26 @@ export function LlenarFormato({ codigo }: { codigo?: string }) {
     return <section><h1>{formato.nombre}</h1><p>Este registro no se puede corregir: ya fue corregido o no está rechazado.</p><Link to="/registros">Volver</Link></section>
   }
   // H-03: la faena es la asignada; si hay varias (o ninguna asignada), se elige antes de llenar.
-  const propias = usuario.servicios_ids?.length ? servicios.filter((s) => usuario.servicios_ids!.includes(s.id)) : servicios
-  const servicioId = original?.servicio_id || (elegida ?? usuario.servicio_id ?? (propias.length === 1 ? propias[0].id : null))
+  // F-03: el servidor ya envía solo las faenas permitidas. Las de la sesión pueden estar desactualizadas.
+  const asignada = servicios.some((s) => s.id === usuario.servicio_id) ? usuario.servicio_id : null
+  const servicioId = original?.servicio_id || (elegida ?? asignada ?? (servicios.length === 1 ? servicios[0].id : null))
   const servicio = servicios.find((s) => s.id === servicioId)
   const nomina = servicio ? nominaTotal.filter((t) => t.servicio_id === servicio.id) : nominaTotal
   return (
     <>
-      {propias.length > 1 && !original?.servicio_id && (
+      {servicios.length > 1 && !original?.servicio_id && (
         <div className="campo selector-faena">
           <label htmlFor="faena">Faena</label>
-          <select id="faena" value={servicioId ?? ''} onChange={(e) => setElegida(Number(e.target.value) || null)}>
+          <select id="faena" value={servicioId ?? ''} onChange={(e) => cambiarDe('la faena', () => setElegida(Number(e.target.value) || null))}>
             <option value="">Selecciona la faena…</option>
-            {propias.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
+            {servicios.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
           </select>
         </div>
       )}
       {pide && !original && (
         <div className="campo selector-faena">
           <label htmlFor="capacitacion">Capacitación</label>
-          <select id="capacitacion" value={capacitacion?.id ?? ''} onChange={(e) => setCapacitacionId(Number(e.target.value) || null)}>
+          <select id="capacitacion" value={capacitacion?.id ?? ''} onChange={(e) => cambiarDe('la capacitación', () => setCapacitacionId(Number(e.target.value) || null))}>
             <option value="">Selecciona la capacitación…</option>
             {elegibles.map((c) => <option key={c.id} value={c.id}>{c.tema}</option>)}
           </select>
@@ -283,7 +298,7 @@ export function LlenarFormato({ codigo }: { codigo?: string }) {
       )}
       {(!pide || capacitacion) && (
         <Llenado key={`${servicioId ?? 0}-${capacitacion?.id ?? 0}`} formato={formato} nomina={nomina} servicio={servicio} original={original}
-          capacitacion={capacitacion} volver={volver}
+          capacitacion={capacitacion} volver={volver} alLlenar={alLlenar}
           trabajadorId={esTrabajador ? nominaTotal[0].id : Number(parametros.get('trabajador')) || null} />
       )}
     </>

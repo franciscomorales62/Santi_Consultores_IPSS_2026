@@ -90,6 +90,7 @@ def guardar_trabajador(request, t):
     servicio = Servicio.objects.filter(pk=servicio_id, empresa__in=empresas_visibles(request.user)).first()
     if servicio is None:
         error('Elige una faena de tu empresa')
+    antes = {} if nuevo else {'nombre': t.nombre, 'RUT': t.rut, 'cargo': t.cargo, 'faena': t.servicio.nombre}
     t.servicio, t.empresa = servicio, servicio.empresa
     for campo in ('nombre', 'cargo'):
         if campo in d:
@@ -111,7 +112,10 @@ def guardar_trabajador(request, t):
             t.save()
     except IntegrityError:
         error('Ya existe un trabajador con ese RUT en la empresa')
-    auditar(request, accion, 'nomina', t.id, t.nombre, t.empresa)
+    # RF_12 (F-01): la bitácora conserva los datos anteriores de la ficha.
+    ahora = {'nombre': t.nombre, 'RUT': t.rut, 'cargo': t.cargo, 'faena': servicio.nombre}
+    cambios = [f'{k}: {v or "vacío"} → {ahora[k] or "vacío"}' for k, v in antes.items() if v != ahora[k]]
+    auditar(request, accion, 'nomina', t.id, ' · '.join([t.nombre, *cambios]), t.empresa)
     # RF_07 CA2: al quedar en una faena, se le exigen los documentos de la base legal y del mandante.
     registrar_cambios([t.empresa], request.user)
     return Response(trabajador_json(t), status=201 if nuevo else 200)
@@ -185,7 +189,8 @@ class RegistroDetalleView(APIView):
         # Solo las fichas que aparecen en el registro; el trabajador, únicamente la suya.
         fichas = nomina_visible(request.user) if puede(request.user, TRABAJADOR) else TrabajadorNomina.objects.all()
         usados = {str(i) for i in ids_trabajador(version.campos, r.valores)} if version else set()
-        nomina = [trabajador_json(t) for t in fichas.filter(empresa=r.empresa) if str(t.id) in usados]
+        # RF_10 (F-01): nombre, RUT y cargo que tenían al firmar, no los de la ficha actual.
+        nomina = [{**trabajador_json(t), **r.firmantes.get(str(t.id), {})} for t in fichas.filter(empresa=r.empresa) if str(t.id) in usados]
         campos = con_capacitacion(version.campos, r.capacitacion) if version else []
         if not puede(request.user, *ADMINS, PREVENCIONISTA):
             campos = sin_respuestas(campos)
@@ -197,7 +202,7 @@ class RegistroDetalleView(APIView):
 
 def resolucion_json(x):
     return {'decision': x.decision, 'evaluacion': x.evaluacion, 'medidas': x.medidas, 'firma': x.firma,
-            'usuario': nombre_de(x.usuario), 'fecha': x.fecha.isoformat()}
+            'usuario': x.registro.validador_nombre or nombre_de(x.usuario), 'fecha': x.fecha.isoformat()}
 
 
 class ResolucionNegativaView(APIView):
@@ -229,8 +234,9 @@ class ResolucionNegativaView(APIView):
             r.resolucion = ResolucionNegativa.objects.create(registro=r, decision=d['decision'], evaluacion=evaluacion,
                                                              medidas=medidas, firma=d['firma'], usuario=request.user, fecha=ahora)
             r.estado, r.validado_por, r.fecha_validacion = Registro.Estado.APROBADO, request.user, ahora
+            r.validador_nombre = nombre_de(request.user)
             r.hash_validacion = huella_validacion(r)
-            r.save(update_fields=['estado', 'validado_por', 'fecha_validacion', 'hash_validacion'])
+            r.save(update_fields=['estado', 'validado_por', 'validador_nombre', 'fecha_validacion', 'hash_validacion'])
         archivar_pdf(r)
         auditar(request, 'RESOLVER', 'negativa', r.id, f'{d["decision"]}: {evaluacion}', r.empresa)
         registrar_cambios([r.empresa], request.user)

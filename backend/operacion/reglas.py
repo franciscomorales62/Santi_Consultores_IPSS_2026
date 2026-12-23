@@ -71,7 +71,7 @@ def esta_vacio(campo, valor):
 
 
 MAX_FIRMA_BYTES = 200 * 1024
-# El lienzo de firma mide 520 x 160; se deja margen para pantallas de mayor densidad (B-11).
+# El lienzo de firma mide 520 x 160 en el computador y hasta 520 x 400 en el celular; se deja margen (B-11).
 MAX_FIRMA_ANCHO, MAX_FIRMA_ALTO = 1200, 600
 # Mismos valores que frontend/src/components/campos/FirmaPad.tsx (B-10).
 MIN_PIXELES_TINTA = 30

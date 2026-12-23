@@ -397,10 +397,27 @@ Fecha: 23-12-2026. Ubuntu 24.04 con Dokploy, 2 núcleos y 8 GB de memoria. Solo 
 
 ---
 
+## Correcciones de la auditoría final
+
+Fecha: 23-12-2026. Origen: [INFORME_IPSS.md](INFORME_IPSS.md).
+
+| Tema | Antes | Ahora | Archivo principal |
+|---|---|---|---|
+| **F-01** Identidad de quien firma | Editar una ficha cambiaba el nombre y RUT en los registros ya firmados | El registro guarda los datos del momento de la firma y la huella los cubre | `operacion/models.py`, `pdf_registro.py`, migración `0009` |
+| **F-01** Bitácora de la nómina | Solo anotaba el nombre nuevo | Anota cada dato anterior y el nuevo | `api_cierre.py` |
+| **F-02** Bitácora | Sin separar por empresa | Filtro y columna de empresa para el super administrador | `Bitacora.tsx` |
+| **F-03** Faenas nuevas | No aparecían hasta volver a ingresar | Aparecen al abrir el formulario | `LlenarFormato.tsx` |
+| **F-04** Cambio de faena o capacitación | Borraba el formulario y las firmas sin preguntar | Pregunta antes, si hay algo escrito | `LlenarFormato.tsx` |
+| **F-07** Firma en celular | Quedaba ensanchada unas 2,6 veces | Conserva las proporciones dibujadas | `FirmaPad.tsx` |
+
+**Comprobado:** backend 330 de 330, frontend 251 de 251, y en Edge 32 de 32 pasos de los recorridos. Sin cambios en los estilos.
+
+---
+
 ## Antes de publicar
 
 1. Enviar los registros pendientes de todos los dispositivos. Las asistencias "Presente" sin firma y los adjuntos antiguos guardados solo con su nombre serán rechazados.
-2. Respaldar la base de datos: hay seis migraciones nuevas (`usuarios/0015` y `0016`, y `operacion/0005` a `0008`).
+2. Respaldar la base de datos: hay siete migraciones nuevas (`usuarios/0015` y `0016`, y `operacion/0005` a `0009`).
 3. Asignar faenas a los supervisores. Sin ellas no pueden registrar.
 4. Revisar que cada trabajador con cuenta tenga una ficha en la nómina con el mismo RUT.
 5. Resolver los documentos "Por asignar".
