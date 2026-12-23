@@ -1,0 +1,29 @@
+Prueba de punta a punta con datos limpios: e2e_pantallas.mjs
+Fecha: 22-12-2026. Edge (Chromium), Firefox y WebKit (motor de Safari), en Windows 11.
+
+== chromium
+OK    RNF_09 · admin: 11 pantallas en 360, 412, 768, 1024, 1366, 1920 px
+OK    RNF_09 · gerente: 6 pantallas en 360, 412, 768, 1024, 1366, 1920 px
+OK    RNF_09 · supervisor: 5 pantallas en 360, 412, 768, 1024, 1366, 1920 px
+OK    RNF_09 · trabajador: 2 pantallas en 360, 412, 768, 1024, 1366, 1920 px
+OK    RNF_05 · El panel refleja una carga en menos de 5 segundos · máximo 4.0 s; 4.0, 3.0, 2.3, 1.5, 0.9
+OK    Sin errores de JavaScript ni respuestas 5xx
+chromium 159.0.4402.72: 6 de 6 correctas
+
+== firefox
+OK    RNF_09 · admin: 11 pantallas en 360, 412, 768, 1024, 1366, 1920 px
+OK    RNF_09 · gerente: 6 pantallas en 360, 412, 768, 1024, 1366, 1920 px
+OK    RNF_09 · supervisor: 5 pantallas en 360, 412, 768, 1024, 1366, 1920 px
+OK    RNF_09 · trabajador: 2 pantallas en 360, 412, 768, 1024, 1366, 1920 px
+OK    RNF_05 · El panel refleja una carga en menos de 5 segundos · máximo 3.0 s; 0.7, 3.0, 2.3, 1.7, 0.7
+OK    Sin errores de JavaScript ni respuestas 5xx
+firefox 162.0: 6 de 6 correctas
+
+== webkit
+OK    RNF_09 · admin: 11 pantallas en 360, 412, 768, 1024, 1366, 1920 px
+OK    RNF_09 · gerente: 6 pantallas en 360, 412, 768, 1024, 1366, 1920 px
+OK    RNF_09 · supervisor: 5 pantallas en 360, 412, 768, 1024, 1366, 1920 px
+OK    RNF_09 · trabajador: 2 pantallas en 360, 412, 768, 1024, 1366, 1920 px
+OK    RNF_05 · El panel refleja una carga en menos de 5 segundos · máximo 2.9 s; 0.1, 2.9, 2.2, 1.5, 0.8
+OK    Sin errores de JavaScript ni respuestas 5xx
+webkit 27.2: 6 de 6 correctas

@@ -14,6 +14,8 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 from datetime import timedelta
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -182,6 +184,9 @@ SIMPLE_JWT = {
 
 # H-18 / RNF_01: con HTTPS detrás del proxy (Caddy o nginx con certificado), activar DJANGO_HTTPS=true.
 if os.environ.get('DJANGO_HTTPS', 'false').lower() == 'true':
+    # RNF_01: la clave de .env.example es pública; con ella cualquiera podría fabricar sesiones válidas.
+    if SECRET_KEY.startswith('cambiar-por'):
+        raise ImproperlyConfigured('Define una DJANGO_SECRET_KEY propia en .env antes de publicar.')
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
     SECURE_SSL_REDIRECT = True
     SESSION_COOKIE_SECURE = True

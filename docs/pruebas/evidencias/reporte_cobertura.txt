@@ -1,83 +1,124 @@
-Name                                                          Stmts   Miss  Cover
----------------------------------------------------------------------------------
-operacion/__init__.py                                             0      0   100%
-operacion/admin.py                                               11      0   100%
-operacion/api.py                                                453     40    91%
-operacion/api_cierre.py                                         233     37    84%
-operacion/api_ea3.py                                            194     15    92%
-operacion/apps.py                                                 5      0   100%
-operacion/auditoria.py                                           24      1    96%
-operacion/management/__init__.py                                  0      0   100%
-operacion/management/commands/__init__.py                         0      0   100%
-operacion/management/commands/cargar_operacion_demo.py           56      1    98%
-operacion/migrations/0001_initial.py                              7      0   100%
-operacion/migrations/0002_carpetas_base.py                       11      0   100%
-operacion/migrations/0003_requisitos_calendario_bitacora.py       6      0   100%
-operacion/migrations/0004_cierre_ea3.py                           6      0   100%
-operacion/migrations/__init__.py                                  0      0   100%
-operacion/models.py                                             158      0   100%
-operacion/pdf_registro.py                                       141     13    91%
-operacion/reglas.py                                             160     19    88%
-operacion/tests.py                                              201      0   100%
-operacion/tests_cierre.py                                       208      0   100%
-operacion/tests_ea3.py                                          179      0   100%
-usuarios/__init__.py                                              0      0   100%
-usuarios/acceso_correo.py                                       129      3    98%
-usuarios/admin.py                                                 1      0   100%
-usuarios/almacenamiento_documental.py                            80     34    58%
-usuarios/apps.py                                                  4      0   100%
-usuarios/clave_inicial.py                                        39      0   100%
-usuarios/empresas.py                                             50      8    84%
-usuarios/estructura_documental.py                               226      8    96%
-usuarios/management/__init__.py                                   0      0   100%
-usuarios/management/commands/__init__.py                          0      0   100%
-usuarios/management/commands/cargar_demo.py                      35      0   100%
-usuarios/migrations/0001_initial.py                               7      0   100%
-usuarios/migrations/0002_perfil_profesional.py                    6      0   100%
-usuarios/migrations/0003_empresa_rf03.py                          4      0   100%
-usuarios/migrations/0004_vinculo_empresa_rf04.py                  6      0   100%
-usuarios/migrations/0005_roles_cliente_rf04.py                    8      0   100%
-usuarios/migrations/0006_correo_por_empresa_rf04.py              16      7    56%
-usuarios/migrations/0007_bloqueo_acceso_rf01.py                   6      0   100%
-usuarios/migrations/0008_estructura_documental_rf05.py           13      1    92%
-usuarios/migrations/0009_documentos_rf05.py                       5      0   100%
-usuarios/migrations/0010_almacenamiento_documental_rf06.py        7      0   100%
-usuarios/migrations/0011_roles_pauta_cintia.py                   18      1    94%
-usuarios/migrations/0012_clave_inicial.py                         6      0   100%
-usuarios/migrations/0013_documentos_rf07.py                       4      0   100%
-usuarios/migrations/0014_empresa_telefono.py                      4      0   100%
-usuarios/migrations/__init__.py                                   0      0   100%
-usuarios/models.py                                               93      2    98%
-usuarios/perfil_profesional.py                                   40      0   100%
-usuarios/permisos_empresa.py                                     63      5    92%
-usuarios/recuperacion_clave.py                                  134     16    88%
-usuarios/serializers.py                                         143      8    94%
-usuarios/sesion.py                                               51      1    98%
-usuarios/test_acceso_correo_rf01.py                              95      0   100%
-usuarios/test_aislamiento_rnf02.py                              160      0   100%
-usuarios/test_bloqueo_rf01.py                                    71      0   100%
-usuarios/test_cargar_demo.py                                     30      0   100%
-usuarios/test_cierre_rf04.py                                     74      0   100%
-usuarios/test_conformidad_ea1.py                                 96      0   100%
-usuarios/test_documentos_descarga_rf06.py                       153      0   100%
-usuarios/test_documentos_masivos_rf06.py                        195      0   100%
-usuarios/test_documentos_rf05.py                                 45      0   100%
-usuarios/test_documentos_rf06.py                                157      0   100%
-usuarios/test_empresas_rf03.py                                   45      0   100%
-usuarios/test_estructura_documental_rf05.py                      58      0   100%
-usuarios/test_gerente_pyme.py                                    74      0   100%
-usuarios/test_inicio_por_rol_rf01.py                             50      0   100%
-usuarios/test_matriz_rf02.py                                     62      0   100%
-usuarios/test_paso_2234.py                                       99      1    99%
-usuarios/test_perfil_profesional.py                              46      0   100%
-usuarios/test_recuperacion_rf01.py                               93      0   100%
-usuarios/test_roles_y_clave_inicial.py                           66      0   100%
-usuarios/test_sesion_rnf04.py                                    35      0   100%
-usuarios/test_usuarios_rf04.py                                   49      0   100%
-usuarios/tests.py                                                 1      0   100%
-usuarios/urls.py                                                  5      0   100%
-usuarios/validadores.py                                           7      1    86%
-usuarios/views.py                                                50      1    98%
-usuarios/vinculos_empresa.py                                     84     11    87%
----------------------------------------------------------------------------------
-TOTAL                                                          5151    234    95%
+Cobertura del backend (22-12-2026). Sin contar migraciones ni archivos de prueba.
+Name                                                     Stmts   Miss  Cover
+----------------------------------------------------------------------------
+config/__init__.py                                           0      0   100%
+config/api_errores.py                                       30      1    97%
+config/pruebas.py                                            6      0   100%
+config/settings.py                                          42      9    79%
+config/urls.py                                              47      0   100%
+config/views.py                                              5      0   100%
+config/wsgi.py                                               4      4     0%
+operacion/__init__.py                                        0      0   100%
+operacion/admin.py                                          11      0   100%
+operacion/api.py                                           686     19    97%
+operacion/api_capacitacion.py                               77      1    99%
+operacion/api_cierre.py                                    296     13    96%
+operacion/api_ea3.py                                       304      6    98%
+operacion/apps.py                                            5      0   100%
+operacion/auditoria.py                                      25      1    96%
+operacion/avisos.py                                         21      1    95%
+operacion/cumplimiento.py                                  146      0   100%
+operacion/horario.py                                        47      0   100%
+operacion/management/__init__.py                             0      0   100%
+operacion/management/commands/__init__.py                    0      0   100%
+operacion/management/commands/avisar_vencimientos.py        68      1    99%
+operacion/management/commands/cargar_formatos.py            25      0   100%
+operacion/management/commands/cargar_operacion_demo.py      60      1    98%
+operacion/models.py                                        218      0   100%
+operacion/pdf_registro.py                                  247     10    96%
+operacion/reglas.py                                        266     11    96%
+usuarios/__init__.py                                         0      0   100%
+usuarios/acceso_correo.py                                  162      3    98%
+usuarios/admin.py                                            1      0   100%
+usuarios/almacenamiento_documental.py                       81     34    58%
+usuarios/apps.py                                             4      0   100%
+usuarios/autenticacion.py                                   23      0   100%
+usuarios/clave_inicial.py                                   44      0   100%
+usuarios/empresas.py                                        50      8    84%
+usuarios/estructura_documental.py                          253      8    97%
+usuarios/management/__init__.py                              0      0   100%
+usuarios/management/commands/__init__.py                     0      0   100%
+usuarios/management/commands/cargar_demo.py                 35      0   100%
+usuarios/models.py                                          96      2    98%
+usuarios/perfil_profesional.py                              40      0   100%
+usuarios/permisos_empresa.py                                64      5    92%
+usuarios/recuperacion_clave.py                             137     16    88%
+usuarios/red.py                                             12      0   100%
+usuarios/serializers.py                                    143      8    94%
+usuarios/sesion.py                                          54      1    98%
+usuarios/urls.py                                             5      0   100%
+usuarios/validadores.py                                      7      1    86%
+usuarios/views.py                                           67      1    99%
+usuarios/vinculos_empresa.py                                84     10    88%
+----------------------------------------------------------------------------
+TOTAL                                                     3998    175    96%
+
+Cobertura del frontend (Vitest, v8)
+File               | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s 
+-------------------|---------|----------|---------|---------|-------------------
+-------------------|---------|----------|---------|---------|-------------------
+-------------------|---------|----------|---------|---------|-------------------
+All files          |   85.12 |    78.89 |   80.31 |   87.91 |                   
+ src               |      50 |      100 |      50 |      50 |                   
+  App.tsx          |      50 |      100 |      50 |      50 | 66                
+ src/api           |    68.8 |    70.74 |   48.97 |   68.94 |                   
+  ApiContext.tsx   |   83.33 |       50 |     100 |     100 | 13                
+  httpApi.ts       |   70.16 |     72.3 |   46.59 |   69.42 | ...15-325,332-347 
+  index.ts         |   43.47 |       40 |      25 |   47.61 | 10-14,32-42       
+ src/api/mock      |    89.1 |    80.47 |      94 |   95.97 |                   
+  cumplimiento.ts  |   94.82 |    85.24 |   92.45 |   95.83 | 42,63,66          
+  data.ts          |     100 |    91.66 |     100 |     100 | 39                
+  mockApi.ts       |   87.78 |    79.51 |   94.09 |   95.71 | ...95,808,819-824 
+ src/auth          |   91.26 |    80.85 |   91.22 |   96.29 |                   
+  AuthContext.tsx  |   90.11 |    77.89 |   84.84 |   95.71 | ...,55,73,172,237 
+  inactividad.ts   |   94.44 |    81.25 |     100 |     100 | 38-44             
+  permissions.ts   |   95.23 |       90 |     100 |   94.73 | 71                
+ src/components    |   85.52 |    71.42 |   79.34 |   91.86 |                   
+  ...eRegistro.tsx |   72.72 |    57.84 |   56.25 |      80 | 43-44,54-55,76-79 
+  ...rabajador.tsx |     100 |    83.33 |     100 |     100 | 14                
+  ...ioFormato.tsx |   86.36 |    79.38 |   81.08 |   89.47 | 54-60,131-133     
+  Layout.tsx       |   91.04 |       80 |   78.26 |     100 | 33-37,41-50,71    
+  ...rNegativa.tsx |   81.48 |    71.42 |     100 |    91.3 | 28-29             
+  ...Protegida.tsx |      90 |       90 |     100 |     100 | 12                
+ ...ponents/campos |   92.07 |    84.61 |   87.03 |   96.06 |                   
+  Escaner.tsx      |   91.04 |    82.22 |   87.09 |   93.61 | 62,93,115         
+  FirmaPad.tsx     |    92.3 |    91.17 |   84.61 |   96.36 | 85,101            
+  FotoInput.tsx    |   93.75 |    81.57 |      90 |     100 | 30-36,43,59-60    
+ src/hooks         |   89.74 |    66.66 |   83.33 |   93.75 |                   
+  useCarga.ts      |    92.3 |      100 |      80 |    92.3 | 18                
+  ...mplimiento.ts |   88.46 |       50 |   85.71 |   94.73 | 20                
+ src/pages         |   82.18 |    77.37 |   72.56 |   84.74 |                   
+  Bitacora.tsx     |   44.82 |    48.48 |   28.57 |      44 | ...23-28,39,41-56 
+  Calendario.tsx   |   74.35 |    72.91 |   56.75 |      75 | ...,90,95-119,162 
+  CambiarClave.tsx |   88.46 |    84.61 |     100 |   95.83 | 33                
+  ...itaciones.tsx |   82.97 |       78 |   72.72 |   87.17 | 62-63,68,74,113   
+  CierreDiario.tsx |      80 |    57.57 |   68.75 |   84.84 | 31,36,46,76,86    
+  ...orFormato.tsx |   68.38 |    65.33 |   54.87 |   72.07 | ...62,282,289,330 
+  Dashboard.tsx    |   79.16 |    71.66 |   78.57 |   79.48 | ...99,135,150-167 
+  Documentos.tsx   |   92.74 |    91.03 |   91.74 |   94.06 | ...24,481,485,569 
+  ...irEmpresa.tsx |      85 |    83.33 |     100 |   88.88 | 25-26             
+  Empresas.tsx     |   97.61 |    92.85 |   94.44 |   97.29 | 55                
+  Faenas.tsx       |   64.44 |    76.63 |   52.83 |   66.66 | ...36,144-148,151 
+  Formatos.tsx     |   95.65 |    94.44 |     100 |     100 | 22                
+  ...arFormato.tsx |   84.35 |    77.08 |   72.72 |    87.7 | ...54,257,269-278 
+  Login.tsx        |      90 |    95.23 |      75 |   92.85 | 60-61             
+  Pendientes.tsx   |   91.42 |    83.33 |    92.3 |    93.1 | 33,43             
+  Registros.tsx    |    84.9 |    90.62 |   71.42 |   84.09 | ...91,103,116-128 
+  Requisitos.tsx   |   79.51 |    66.66 |   64.86 |   81.94 | ...36-138,175,202 
+  ...ecerClave.tsx |    91.3 |    89.47 |     100 |      95 | 28                
+  Tareas.tsx       |   91.89 |    71.79 |      90 |     100 | ...2,76-78,92-100 
+  Usuarios.tsx     |   79.71 |    71.25 |   78.26 |   82.75 | ...78,108-116,135 
+ src/utils         |   85.77 |    83.35 |    87.6 |   85.46 |                   
+  almacenLocal.ts  |   48.14 |    30.76 |   56.66 |   45.45 | 7-22,38,47-52     
+  archivos.ts      |   91.89 |    76.31 |   93.75 |   96.29 | 30,40             
+  capacitacion.ts  |   96.87 |    74.19 |     100 |     100 | 13-30,33-34       
+  cifradoLocal.ts  |      96 |     90.9 |     100 |     100 | 51                
+  ...inConexion.ts |   93.42 |    65.78 |    93.1 |   95.16 | 51,148-149        
+  constructor.ts   |   98.75 |    94.11 |     100 |     100 | 76-78,83-84       
+  copiaLocal.ts    |   86.95 |    84.61 |   83.33 |   95.83 | 78-79             
+  documentos.ts    |     100 |     87.5 |     100 |     100 | 15,40,49-50,60    
+  escaneo.ts       |   30.25 |    39.65 |      25 |   27.18 | 70-165            
+  formatos.ts      |     100 |    96.77 |     100 |     100 | 66                
+  recorte.ts       |   99.41 |    95.83 |     100 |     100 | 81,108            
+  validacion.ts    |     100 |    92.57 |     100 |     100 | ...26,145-146,149 
+-------------------|---------|----------|---------|---------|-------------------

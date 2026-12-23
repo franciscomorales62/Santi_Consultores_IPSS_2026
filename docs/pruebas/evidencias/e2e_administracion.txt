@@ -1,8 +1,62 @@
-OK  Dashboard con indicador del servidor (RF_11)
-OK  Crea faena en Django (H-08)
-FALLA Agrega trabajador a la nómina
-OK  Admin del cliente no ve "+ Nuevo formato" (H-05)
-OK  Bitácora por fechas registra la faena creada (RF_12)
-OK  Cierre diario carga los pendientes (RF_14)
-OK  Detalle del registro con firmas e integridad (H-10)
-OK  Sin errores de JS ni 5xx
+Prueba de punta a punta con datos limpios: e2e_administracion.mjs
+Fecha: 22-12-2026. Edge (Chromium), Firefox y WebKit (motor de Safari), en Windows 11.
+
+== chromium
+OK    RF_11 · Panel con el cálculo del servidor
+OK    RF_13 · Crea una faena
+OK    RF_13 · Agrega un trabajador a la nómina
+OK    RF_13 · Rechaza el mismo RUT dos veces
+OK    RF_04 · Crea un usuario con clave inicial
+OK    RF_06 · Carga masiva: 2 aceptados y 1 rechazado
+OK    RF_05 · Descarga un documento
+OK    RF_05 · Crea y renombra una carpeta
+OK    RF_08 · El administrador del cliente no puede crear formatos
+OK    RF_14 · Cierre diario con observaciones y PDF · cierre_20261222_000001.pdf
+OK    RF_12 · La bitácora por fechas registra la faena
+OK    RF_04 · El primer ingreso obliga a cambiar la clave
+OK    RF_02 · El revisor deja una observación
+OK    RF_03 · El super administrador ve las dos empresas
+OK    RF_03 · Una persona con dos empresas elige y cambia sin volver a ingresar
+OK    RF_01 · Bloqueo tras 5 claves erróneas, aun con la correcta
+OK    Sin errores de JavaScript ni respuestas 5xx
+chromium 159.0.4402.72: 17 de 17 correctas
+
+== firefox
+OK    RF_11 · Panel con el cálculo del servidor
+OK    RF_13 · Crea una faena
+OK    RF_13 · Agrega un trabajador a la nómina
+OK    RF_13 · Rechaza el mismo RUT dos veces
+OK    RF_04 · Crea un usuario con clave inicial
+OK    RF_06 · Carga masiva: 2 aceptados y 1 rechazado
+OK    RF_05 · Descarga un documento
+OK    RF_05 · Crea y renombra una carpeta
+OK    RF_08 · El administrador del cliente no puede crear formatos
+OK    RF_14 · Cierre diario con observaciones y PDF · cierre_20261222_000001.pdf
+OK    RF_12 · La bitácora por fechas registra la faena
+OK    RF_04 · El primer ingreso obliga a cambiar la clave
+OK    RF_02 · El revisor deja una observación
+OK    RF_03 · El super administrador ve las dos empresas
+OK    RF_03 · Una persona con dos empresas elige y cambia sin volver a ingresar
+OK    RF_01 · Bloqueo tras 5 claves erróneas, aun con la correcta
+OK    Sin errores de JavaScript ni respuestas 5xx
+firefox 162.0: 17 de 17 correctas
+
+== webkit
+OK    RF_11 · Panel con el cálculo del servidor
+OK    RF_13 · Crea una faena
+OK    RF_13 · Agrega un trabajador a la nómina
+OK    RF_13 · Rechaza el mismo RUT dos veces
+OK    RF_04 · Crea un usuario con clave inicial
+OK    RF_06 · Carga masiva: 2 aceptados y 1 rechazado
+OK    RF_05 · Descarga un documento
+OK    RF_05 · Crea y renombra una carpeta
+OK    RF_08 · El administrador del cliente no puede crear formatos
+OK    RF_14 · Cierre diario con observaciones y PDF · cierre_20261222_000001.pdf
+OK    RF_12 · La bitácora por fechas registra la faena
+OK    RF_04 · El primer ingreso obliga a cambiar la clave
+OK    RF_02 · El revisor deja una observación
+OK    RF_03 · El super administrador ve las dos empresas
+OK    RF_03 · Una persona con dos empresas elige y cambia sin volver a ingresar
+OK    RF_01 · Bloqueo tras 5 claves erróneas, aun con la correcta
+OK    Sin errores de JavaScript ni respuestas 5xx
+webkit 27.2: 17 de 17 correctas

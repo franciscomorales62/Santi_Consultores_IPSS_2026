@@ -1,5 +1,7 @@
 # SantiApp — Estrategia y casos de prueba (Avance 2)
 
+> **Documento histórico del 29-11-2026.** Las no conformidades que menciona ya se corrigieron. El estado actual está en [CIERRE_EA3.md](../CIERRE_EA3.md).
+
 **Alcance del avance:** RF_01 a RF_06 y los requerimientos no funcionales asociados (RNF_02 y RNF_04).
 **Fecha de ejecución:** 29-11-2026
 **Datos utilizados:** exclusivamente ficticios.

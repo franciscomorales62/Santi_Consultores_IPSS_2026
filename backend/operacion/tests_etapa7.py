@@ -1,7 +1,11 @@
 """Etapa 7: parámetros inválidos (B-34), carga de formatos (B-38) y HTTPS detrás del proxy (B-27)."""
+import os
+import subprocess
+import sys
 import traceback
 from io import StringIO
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
@@ -236,3 +240,13 @@ class HttpsTests(TestCase):
     def test_sin_redireccion_repetida(self):
         self.assertEqual(self.client.get('/api/auth/yo/', HTTP_X_FORWARDED_PROTO='https').status_code, 401)
         self.assertEqual(self.client.get('/api/auth/yo/', HTTP_X_FORWARDED_PROTO='http').status_code, 301)
+
+    def test_no_se_publica_con_la_clave_de_ejemplo(self):
+        """RNF_01: la clave de .env.example está en el repositorio."""
+        def cargar(clave):
+            entorno = {**os.environ, 'DJANGO_HTTPS': 'true', 'DJANGO_SECRET_KEY': clave}
+            return subprocess.run([sys.executable, '-c', 'import config.settings'], cwd=settings.BASE_DIR, env=entorno, capture_output=True, text=True)
+        mala = cargar('cambiar-por-una-clave-larga-y-aleatoria')
+        self.assertNotEqual(mala.returncode, 0)
+        self.assertIn('DJANGO_SECRET_KEY', mala.stderr)
+        self.assertEqual(cargar('otra-clave-propia-0123456789').returncode, 0)

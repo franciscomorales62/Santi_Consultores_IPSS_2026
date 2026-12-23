@@ -37,7 +37,8 @@ PREVENCIONISTA
 
 TRABAJADOR
   - Solo ve sus propios documentos (contrato, exámenes, capacitaciones).
-  - No sube documentos ni llena formatos.
+  - No sube documentos. El único formato que llena es la negativa a realizar
+    una tarea.
 
 REVISOR / MANDANTE (rol nuevo)
   - Solo lectura sobre la empresa: ve los documentos y el cumplimiento.

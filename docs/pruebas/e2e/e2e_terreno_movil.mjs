@@ -1,74 +1,90 @@
-import { chromium } from '/home/claude/.npm-global/lib/node_modules/@playwright/mcp/node_modules/playwright/index.mjs'
-const URL = 'http://127.0.0.1:5180/'
-const res = []
-const ok = (n, c, extra = '') => { res.push(`${c ? 'OK ' : 'FALLA'} ${n} ${extra}`) }
-const b = await chromium.launch({ executablePath: process.env.CH })
-// Celular angosto (H-02)
-const ctx = await b.newContext({ viewport: { width: 360, height: 760 }, hasTouch: true })
-const p = await ctx.newPage()
-p.on('pageerror', (e) => res.push('ERROR JS ' + e.message))
-await p.goto(URL + '#/login')
-await p.getByLabel('Correo').fill('supervisor@montajes-demo.test')
-await p.getByLabel('Contraseña').fill('SantiDemo2026!')
-await p.getByRole('button', { name: 'Ingresar' }).click()
-const elegir = p.getByRole('heading', { name: '¿A qué empresa quieres ingresar?' })
-await elegir.waitFor({ timeout: 8000 }).catch(() => undefined)
-if (await elegir.isVisible()) await p.getByRole('button', { name: /Montajes Atacama/ }).click()
-await p.getByRole('link', { name: /Charla diaria/ }).first().click()
-await p.getByLabel(/^Tema/).selectOption('Uso de EPP')
-ok('Faena asignada visible en el encabezado (H-03)', await p.getByText('Montaje estructural Galpón 3').isVisible())
-await p.getByRole('button', { name: '+ Agregar fila' }).click()
-await p.getByLabel('Trabajador 1').selectOption({ index: 1 })
-const fila = p.locator('.tabla-fila').first()
-await fila.getByRole('button', { name: /Firmar/ }).click()
-ok('Aceptar deshabilitado sin trazo (H-01)', await fila.getByRole('button', { name: 'Aceptar firma' }).isDisabled())
-// Dibujo con el mouse en el borde inferior del lienzo (H-02: debe quedar donde se dibuja)
-const lienzo = fila.locator('canvas')
-const bb = await lienzo.boundingBox()
-await p.mouse.move(bb.x + 20, bb.y + bb.height - 20); await p.mouse.down()
-for (let i = 1; i < 15; i++) await p.mouse.move(bb.x + 20 + i * 15, bb.y + bb.height - 20 - (i % 3) * 4)
-await p.mouse.up()
-const tintaAbajo = await lienzo.evaluate((c) => {
-  const d = c.getContext('2d').getImageData(0, c.height - 40, c.width, 40).data
-  let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++; return n
-})
-ok('El trazo queda donde se dibujó en un celular de 360 px (H-02)', tintaAbajo > 50, `(${tintaAbajo} px de tinta en la franja inferior)`)
-await fila.getByRole('button', { name: 'Aceptar firma' }).click()
-await p.getByLabel('Subir foto: Foto grupal de la charla').setInputFiles({ name: 'f.png', mimeType: 'image/png',
-  buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') })
-const sup = p.locator('fieldset', { hasText: 'Firma del supervisor' })
-await sup.getByRole('button', { name: /Firmar/ }).click()
-const bb2 = await sup.locator('canvas').boundingBox()
-await p.mouse.move(bb2.x + 30, bb2.y + 40); await p.mouse.down()
-for (let i = 1; i < 12; i++) await p.mouse.move(bb2.x + 30 + i * 18, bb2.y + 40 + i * 6)
-await p.mouse.up()
-await sup.getByRole('button', { name: 'Aceptar firma' }).click()
-await p.getByRole('button', { name: 'Enviar registro' }).click()
-ok('Registro enviado al backend real', await p.getByRole('heading', { name: 'Registro enviado' }).waitFor({ timeout: 20000 }).then(() => true).catch(async () => { res.push('texto: ' + (await p.locator('.error').allInnerTexts()).join(' | ')); return false }))
-await p.screenshot({ path: '/home/claude/e2e/movil_registro.png' })
-// RF_16: segundo registro sin señal
-const antes = await fetch('http://127.0.0.1:8000/api/health/').then(() => 0)
-await p.getByRole('link', { name: 'Volver a mis tareas' }).click()
-await p.getByRole('link', { name: /Charla diaria/ }).first().click()
-await p.getByLabel(/^Tema/).selectOption('Orden y limpieza')
-await p.getByRole('button', { name: '+ Agregar fila' }).click()
-await p.getByLabel('Trabajador 1').selectOption({ index: 2 })
-for (const zona of [p.locator('.tabla-fila').first(), p.locator('fieldset', { hasText: 'Firma del supervisor' })]) {
-  await zona.getByRole('button', { name: /Firmar/ }).click()
-  const r = await zona.locator('canvas').boundingBox()
-  await p.mouse.move(r.x + 30, r.y + 40); await p.mouse.down()
-  for (let i = 1; i < 12; i++) await p.mouse.move(r.x + 30 + i * 18, r.y + 40 + i * 5)
-  await p.mouse.up()
-  await zona.getByRole('button', { name: 'Aceptar firma' }).click()
+// Terreno, en un celular de 360 px. Necesita una base con datos limpios: ver README.md.
+import { FOTO, abrir, captura, desborde, entrar, firmarTodo, ir, paso, salir, terminar, trazo } from './comun.mjs'
+
+const p = await abrir(360, 780)
+const visible = (texto) => p.getByText(texto).first().waitFor().then(() => true)
+const charla = async (tema, trabajador) => {
+  await ir(p, 'tareas', /Hola/); await p.getByRole('link', { name: /Charla diaria/ }).first().click()
+  await p.getByLabel(/^Tema/).selectOption(tema)
+  if (!(await p.getByLabel('Trabajador 1').count())) await p.getByRole('button', { name: '+ Agregar fila' }).click()
+  await p.getByLabel('Trabajador 1').selectOption({ index: trabajador })
+  await p.getByLabel('Subir foto: Foto grupal de la charla').setInputFiles(FOTO); await p.getByAltText(/Foto grupal/).first().waitFor()
 }
-await p.getByLabel('Subir foto: Foto grupal de la charla').setInputFiles({ name: 'f.png', mimeType: 'image/png',
-  buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64') })
-await ctx.setOffline(true)
-await p.getByRole('button', { name: 'Enviar registro' }).click()
-ok('Sin señal: queda guardado en el dispositivo (RF_16)', await p.getByRole('heading', { name: 'Guardado sin conexión' }).waitFor({ timeout: 20000 }).then(() => true).catch(() => false))
-ok('Indicador de pendientes visible', await p.getByText(/sin enviar/).waitFor({ timeout: 5000 }).then(() => true).catch(() => false))
-await ctx.setOffline(false)
-ok('Al volver la señal se sincroniza solo', await p.getByText(/sin enviar/).waitFor({ state: 'hidden', timeout: 15000 }).then(() => true).catch(() => false))
-void antes
-await b.close()
-console.log(res.join('\n'))
+const enviar = () => p.getByRole('button', { name: /Enviar/ }).click()
+
+await entrar(p, 'supervisor@montajes-demo.test')
+await charla('Uso de EPP', 1)
+await paso(p, 'RF_02 · La faena asignada viene puesta', () => visible('Montaje estructural Galpón 3'))
+await paso(p, 'RF_10 · No acepta un lienzo vacío', async () => { await p.getByRole('button', { name: /Firmar/ }).first().click(); return p.getByRole('button', { name: 'Aceptar firma' }).isDisabled() })
+await paso(p, 'RF_10 · El trazo queda donde se dibuja', async () => {
+  const c = p.locator('canvas').first(), alto = (await c.boundingBox()).height
+  await trazo(p, c, alto - 45)
+  const tinta = await c.evaluate((e) => { const x = e.getContext('2d'), n = (y, h) => { const d = x.getImageData(0, y, e.width, h).data; let t = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) t++; return t }; const m = Math.round(e.height / 2); return [n(0, m), n(m, e.height - m)] })
+  await captura(p, 'firma'); await p.getByRole('button', { name: 'Aceptar firma' }).click()
+  return tinta[1] > 50 && tinta[1] > tinta[0] * 5 && `${tinta[1]} píxeles abajo y ${tinta[0]} arriba`
+})
+await paso(p, 'RF_08 · Envía la charla con foto y firmas', async () => { await firmarTodo(p); await enviar(); await p.getByRole('heading', { name: 'Registro enviado' }).waitFor() })
+
+await charla('Orden y limpieza', 2); await firmarTodo(p); await p.waitForTimeout(500)
+await p.context().setOffline(true)
+await paso(p, 'RF_16 · Sin señal, queda guardado en el dispositivo', async () => { await enviar(); await p.getByRole('heading', { name: 'Guardado sin conexión' }).waitFor(); return visible(/^1 sin enviar/) })
+await p.context().setOffline(false)
+await paso(p, 'RF_16 · Al volver la señal se envía solo', async () => { await p.getByText(/^\d+ sin enviar/).first().waitFor({ state: 'hidden', timeout: 45000 }) })
+await paso(p, 'RF_08 · Los dos registros están en la lista, con firmas e integridad', async () => {
+  await ir(p, 'registros', 'Mis registros'); const n = await p.locator('li.registro').count()
+  await p.getByRole('button', { name: 'Ver detalle' }).first().click(); await visible(/íntegr/i); await captura(p, 'detalle')
+  return n === 2 && `${n} registros`
+})
+await salir(p)
+
+await entrar(p, 'prevencion@montajes-demo.test')
+await paso(p, 'RF_08 · El prevencionista aprueba uno y rechaza otro', async () => {
+  await ir(p, 'registros', 'Bandeja de revisión')
+  await p.getByRole('button', { name: 'Aprobar' }).first().click(); await p.locator('li.registro').getByText('Aprobado', { exact: true }).first().waitFor()
+  await p.getByRole('button', { name: 'Rechazar' }).first().click(); await p.getByLabel('Motivo del rechazo').fill('Foto borrosa'); await p.getByRole('button', { name: 'Confirmar rechazo' }).click()
+  await p.locator('li.registro').getByText('Rechazado', { exact: true }).first().waitFor()
+})
+await paso(p, 'RF_08 · El registro queda archivado como documento', async () => { await ir(p, 'documentos', 'Documentos'); return visible(/SC-PRP-CHA-01/) })
+await paso(p, 'RF_09 · Capacitación reprobada deja una reinducción pendiente', async () => {
+  await ir(p, 'capacitaciones', 'Capacitaciones'); await p.getByRole('button', { name: 'Nueva capacitación' }).click()
+  await p.getByLabel('Tema').fill('Izaje con grúa'); await p.getByLabel('Contenido').fill('Señales'); await p.getByLabel(/Preguntas/).fill('¿Quién da las señales? | *El rigger | Cualquiera')
+  await p.getByRole('button', { name: 'Guardar capacitación' }).click()
+  await p.getByRole('row', { name: /Izaje con grúa/ }).getByRole('link', { name: 'Registrar realización' }).click()
+  await p.getByLabel(/^Tipo/).selectOption('Capacitación'); await p.getByLabel(/^Lugar/).fill('Sala')
+  if (!(await p.getByLabel('Trabajador 1').count())) await p.getByRole('button', { name: '+ Agregar fila' }).click()
+  while (await p.getByRole('button', { name: 'Quitar fila 2' }).count()) await p.getByRole('button', { name: 'Quitar fila 2' }).click()
+  await p.getByLabel('Trabajador 1').selectOption({ index: 1 })
+  await p.getByText('Cualquiera', { exact: true }).click(); await firmarTodo(p); await enviar(); await visible(/Reprobada/)
+  await ir(p, 'requisitos', 'Requisitos y alertas'); return visible('Reinducción pendiente: Izaje con grúa')
+})
+await salir(p)
+
+await entrar(p, 'supervisor@montajes-demo.test')
+await paso(p, 'RF_08 · El supervisor corrige el registro rechazado', async () => {
+  await ir(p, 'registros', 'Mis registros'); await visible('Foto borrosa'); await p.getByRole('button', { name: 'Corregir y reenviar' }).first().click()
+  await visible(/Corrección del registro/); await p.getByAltText(/Foto grupal/).first().waitFor(); await firmarTodo(p); await enviar(); await p.getByRole('heading', { name: 'Registro enviado' }).waitFor()
+})
+await salir(p)
+
+await entrar(p, 'trabajador@montajes-demo.test')
+await paso(p, 'RF_15 · El trabajador registra una negativa sin foto', async () => {
+  await ir(p, 'registros', 'Mis registros'); await p.getByRole('link', { name: 'Registrar una negativa' }).click()
+  await p.getByLabel(/^Tarea/).fill('Izaje de viga'); await p.getByLabel(/Riesgo detectado/).fill('Viento sobre el límite')
+  await p.getByRole('button', { name: /Firmar/ }).first().click(); await trazo(p, p.locator('canvas').first()); await p.getByRole('button', { name: 'Aceptar firma' }).click()
+  await enviar(); await p.getByRole('link', { name: 'Volver a mis registros' }).waitFor()
+})
+await salir(p)
+
+await entrar(p, 'prevencion@montajes-demo.test')
+await paso(p, 'RF_15 · El prevencionista recibe la alerta y la resuelve', async () => {
+  await ir(p, 'requisitos', 'Requisitos y alertas'); await visible('Negativa a tarea')
+  await ir(p, 'registros', 'Bandeja de revisión'); await p.getByRole('button', { name: 'Evaluar y resolver' }).first().click()
+  await p.getByLabel('Decisión sobre la tarea').selectOption('REANUDADA'); await p.getByLabel('Evaluación del riesgo').fill('Riesgo real'); await p.getByLabel('Medidas adicionales').fill('Anemómetro en terreno')
+  await firmarTodo(p); await p.getByRole('button', { name: 'Guardar resolución' }).click(); return visible('Tarea reanudada con medidas adicionales')
+})
+await paso(p, 'RNF_09 · Ninguna pantalla se desborda en 360 px', async () => {
+  const mal = []
+  for (const [r, t] of [['tareas', /Hola/], ['dashboard', 'Cumplimiento documental'], ['registros', 'Bandeja de revisión'], ['documentos', 'Documentos'], ['requisitos', 'Requisitos y alertas'], ['capacitaciones', 'Capacitaciones'], ['faenas', 'Faenas y nómina'], ['calendario', /Calendario/], ['cierre', /Cierre/]]) { await ir(p, r, t); if (await desborde(p) > 0) mal.push(r) }
+  if (mal.length) throw new Error('se desbordan: ' + mal.join(', '))
+})
+await terminar()

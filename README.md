@@ -26,7 +26,7 @@ Abrir http://localhost:5173. Para publicar en un servidor, ver [Publicar](#publi
 
 ## Publicar
 
-1. Copiar `.env.example` a `.env`, completar las claves y definir `SANTIAPP_DOMINIO`. El dominio debe apuntar al servidor, con los puertos 80 y 443 abiertos.
+1. Copiar `.env.example` a `.env`, definir claves propias (las del ejemplo son públicas) y `SANTIAPP_DOMINIO`. El dominio debe apuntar al servidor, con los puertos 80 y 443 abiertos.
 2. Levantar con certificado automático (Docker Compose 2.24 o posterior):
    `docker compose -f compose.produccion.yml -f compose.https.yml up -d --build`
 3. Cargar los formatos, sin datos ficticios:
@@ -62,13 +62,13 @@ Se ingresa solo con correo y contraseña.
 ## Pruebas
 
 ```bash
-cd backend && python manage.py test usuarios operacion     # 216 pruebas · cobertura 95 %
-cd frontend && npm test                                    # 191 pruebas · casos CP por requerimiento · 83,6 % de líneas
+cd backend && python manage.py test usuarios operacion     # 323 pruebas · cobertura 96 %
+cd frontend && npm test                                    # 246 pruebas · 88 % de las líneas
 ```
 
-Pruebas de punta a punta contra Django real (no el mock), en `docs/pruebas/e2e/`: 15 de 15 verificaciones correctas, incluida la firma en un celular de 360 px y el modo sin conexión (`e2e_terreno_movil.txt`, `e2e_administracion.txt`). Cierre del informe de brechas: `docs/CIERRE_EA3.md`.
+Pruebas de punta a punta contra Django, en Edge, Firefox y WebKit: 38 de 38 en cada uno. [Cómo ejecutarlas](docs/pruebas/e2e/README.md). Las evidencias están en `docs/pruebas/evidencias/`.
 
-Evidencias en `docs/pruebas/evidencias/`: ejecución y cobertura del backend, y la prueba de integración de punta a punta (`integracion_frontend_backend.txt`, 18 de 18 flujos correctos con el frontend conectado a Django).
+**Estado del proyecto y pendientes:** [docs/CIERRE_EA3.md](docs/CIERRE_EA3.md).
 
 ## Cambios respecto del avance 2 (29-11-2026)
 
@@ -84,5 +84,5 @@ Evidencias en `docs/pruebas/evidencias/`: ejecución y cobertura del backend, y 
 ```
 backend/   config/ (ajustes y rutas) · usuarios/ (cuentas, empresas, estructura documental) · operacion/ (terreno)
 frontend/  src/pages · src/components · src/api (mock y adaptador HTTP) · src/utils (reglas puras)
-docs/      CONTRATO_API.md · pruebas/
+docs/      CIERRE_EA3.md · CONTRATO_API.md · pruebas/ · para_completar/ (fichas y usabilidad)
 ```

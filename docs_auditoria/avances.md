@@ -11,18 +11,19 @@
 | **Etapa 4** | commit `3f6c72b` |
 | **Etapa 5** | commit `29927be` |
 | **Etapa 6** | commit `90d2010` |
-| **Etapa 7** | commit `feat: etapa 7 de la hoja de ruta` |
-| **Pendiente** | Etapa 8 de la [hoja de ruta](HOJA_DE_RUTA.md) |
+| **Etapa 7** | commit `39f58c6` |
+| **Etapa 8** | commit `feat: etapa 8 de la hoja de ruta` |
+| **Pendiente** | Nada en la [hoja de ruta](HOJA_DE_RUTA.md). Lo que depende del servidor, la clienta o personas está en el [cierre](../docs/CIERRE_EA3.md#pendiente) |
 
 Bitácora resumida de lo trabajado en el código: qué cambió, qué mejoró y qué se eliminó. Se agrega una sección al terminar cada etapa. Los códigos `B-xx` corresponden a los hallazgos del [informe de brechas](INFORME_BRECHAS_2.md).
 
 ## Resumen
 
-| | Inicio | Etapa 1 | Etapa 2 | Etapa 3 | Etapa 4 | Etapa 5 | Etapa 6 | Etapa 7 |
-|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| Pruebas del backend | 216 | 228 | 241 | 262 | 282 | 305 | 311 | 322 |
-| Pruebas del frontend | 191 | 204 | 209 | 219 | 226 | 238 | 246 | 246 |
-| Hallazgos resueltos | – | B-01, B-02, B-05, B-06, B-28, B-36, B-41 y parte de B-20 | B-03, B-04, B-12, B-13, B-19, B-37 y el resto de B-20 | B-08, B-09, B-10, B-11, B-26, B-29, B-31, B-32, B-33, B-35 y el resto de B-12 | B-07, B-14, B-15, B-16 y B-18 | B-17, B-21, B-22 y B-23 | B-24 y B-25 | B-27, B-30, B-34 y B-38 |
+| | Inicio | Etapa 1 | Etapa 2 | Etapa 3 | Etapa 4 | Etapa 5 | Etapa 6 | Etapa 7 | Etapa 8 |
+|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
+| Pruebas del backend | 216 | 228 | 241 | 262 | 282 | 305 | 311 | 322 | 323 |
+| Pruebas del frontend | 191 | 204 | 209 | 219 | 226 | 238 | 246 | 246 | 246 |
+| Hallazgos resueltos | – | B-01, B-02, B-05, B-06, B-28, B-36, B-41 y parte de B-20 | B-03, B-04, B-12, B-13, B-19, B-37 y el resto de B-20 | B-08, B-09, B-10, B-11, B-26, B-29, B-31, B-32, B-33, B-35 y el resto de B-12 | B-07, B-14, B-15, B-16 y B-18 | B-17, B-21, B-22 y B-23 | B-24 y B-25 | B-27, B-30, B-34 y B-38 | B-40 y el material de B-39 |
 
 - No se eliminó ningún archivo del proyecto. Se reemplazaron o quitaron partes del código, detalladas en cada etapa.
 - El archivo de estilos `frontend/src/index.css` no cambió, y no se agregaron librerías.
@@ -339,8 +340,44 @@ Sin migraciones ni cambios en las pantallas.
 
 ### Límites
 
-- Las mediciones son locales. El margen de la prueba de carga (2,25 de 3 segundos) depende de los núcleos del servidor.
+- Las mediciones son locales y dependen de los núcleos del servidor.
 - El certificado se probó con uno local; el de Let's Encrypt requiere el dominio real.
+
+---
+
+## Etapa 8 · Pruebas finales y documentación
+
+### Cambios y mejoras
+
+| Tema | Antes | Ahora | Archivo principal |
+|---|---|---|---|
+| **RNF_01** Clave de ejemplo | Se podía publicar con la `DJANGO_SECRET_KEY` del repositorio, que permite fabricar sesiones | Con HTTPS activo, la app no arranca y explica qué definir | `backend/config/settings.py` |
+| **RNF_05** Procesos | 3 procesos: con cargas de documentos simultáneas, el 95 % de las páginas tomaba 3,67 s | 6 por defecto: 1,05 s | `compose.produccion.yml` |
+| **B-40** Punta a punta | Dos recorridos con rutas de otro equipo, la contraseña escrita y una falla sin resolver | Tres recorridos para cualquier equipo y navegador, sin contraseña | `docs/pruebas/e2e/` |
+
+- La falla anterior de "Agrega trabajador a la nómina" venía de repetir la prueba con el mismo RUT. Con datos limpios pasa.
+- No cambió ninguna pantalla.
+
+### Eliminado o reemplazado
+
+- El contenido anterior de `CIERRE_EA3.md`, que declaraba cumplidos requerimientos parciales. Sigue en el historial de git.
+- Las evidencias del 29-11 y del 21-12 de pruebas, cobertura y recorridos, por las actuales.
+
+### Archivos nuevos
+
+| Archivo | Para qué sirve |
+|---|---|
+| [MATRIZ_FINAL.md](MATRIZ_FINAL.md) | Estado real de cada requerimiento |
+| `docs/pruebas/compatibilidad.md` | Resultado por navegador y lista para dispositivos |
+| `docs/pruebas/e2e/comun.mjs`, `e2e_pantallas.mjs`, `README.md` | Ayudas, anchos de pantalla e instrucciones |
+| `docs/pruebas/evidencias/busqueda_de_claves.md` | Revisión de claves en todo el historial |
+| `docs/para_completar/formatos_por_completar.docx` | Fichas de los 16 formatos para la clienta |
+| `docs/para_completar/usabilidad_guion.md` y `usabilidad_tiempos_y_sus.xlsx` | Sesión de usabilidad, con el cálculo del SUS |
+
+### Límites
+
+- WebKit no es Safari en un iPhone; faltan los dispositivos reales.
+- Abrir la app cerrada y sin señal se probó solo en Edge.
 
 ---
 
@@ -366,6 +403,7 @@ Sin migraciones ni cambios en las pantallas.
 17. En una instalación real, cargar los formatos con `cargar_formatos`, nunca con `cargar_operacion_demo`.
 18. Programar el respaldo diario y guardar una copia fuera del servidor.
 19. Ajustar `GUNICORN_WORKERS` a los núcleos del servidor y repetir la prueba de carga.
+20. Definir claves propias en `.env`: con HTTPS, la app no arranca con la `DJANGO_SECRET_KEY` de ejemplo.
 
 **Por confirmar con la clienta:**
 

@@ -1,5 +1,7 @@
 # Prueba de integración frontend + backend
 
+> **Reemplazada** por [e2e](../e2e/README.md), que cubre los mismos flujos en tres navegadores. Se conserva como registro del avance 2.
+
 Recorre la plataforma en Chrome automatizado (Playwright) con el frontend conectado a Django.
 
 1. Levantar el backend con datos de demostración (`docker compose up -d`, `migrate`, `cargar_demo`) y el frontend con `VITE_USE_MOCK=false` en `http://localhost:5180` (o cambiar `URL` en los scripts).

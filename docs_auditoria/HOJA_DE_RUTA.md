@@ -5,7 +5,7 @@
 | **Fecha** | 22-12-2026 |
 | **Punto de partida** | rama `main`, commit `ad5f58c` |
 | **Basada en** | [INFORME_BRECHAS_2.md](INFORME_BRECHAS_2.md): hallazgos B-01 a B-40 y tareas 1 a 38 |
-| **Estado** | Aprobada el 22-12-2026. Etapas 0 a 7 terminadas en la rama `cierre-final` |
+| **Estado** | Aprobada el 22-12-2026. Etapas 0 a 8 terminadas en la rama `cierre-final` |
 
 ## Resumen
 
@@ -268,15 +268,21 @@ Las rutas usan las abreviaturas del informe: `op/` = `backend/operacion/`, `us/`
 
 ### Etapa 8 · Pruebas finales y documentación
 
-- [ ] **Tarea 38 (B-40).** Repetir las pruebas de punta a punta con datos limpios y actualizar evidencias, `CONTRATO_API.md` y `CIERRE_EA3.md`.
-- [ ] **Tarea 35 (RNF_09).** Probar en Chromium, Firefox y WebKit (el motor de Safari), y dejar la planilla para los dispositivos físicos.
-- [ ] **Tarea 36 (RNF_07).** Preparar guion, planilla de tiempos y cuestionario SUS con su cálculo.
-- [ ] **Tarea 37 (B-39).** Preparar una ficha por cada uno de los 16 formatos para que la clienta la complete.
-- [ ] Buscar claves expuestas en el repositorio, como pide RNF_01.
-- [ ] Comparar las capturas finales con las de la etapa 0.
-- [ ] Repetir la matriz de trazabilidad y publicarla en `docs_auditoria/`.
+- [x] **Tarea 38 (B-40).** Repetir las pruebas de punta a punta con datos limpios y actualizar evidencias, `CONTRATO_API.md` y `CIERRE_EA3.md`.
+- [x] **Tarea 35 (RNF_09).** Probar en Chromium, Firefox y WebKit (el motor de Safari), y dejar la planilla para los dispositivos físicos.
+- [x] **Tarea 36 (RNF_07).** Preparar guion, planilla de tiempos y cuestionario SUS con su cálculo.
+- [x] **Tarea 37 (B-39).** Preparar una ficha por cada uno de los 16 formatos para que la clienta la complete.
+- [x] Buscar claves expuestas en el repositorio, como pide RNF_01.
+- [x] Comparar las capturas finales con las de la etapa 0.
+- [x] Repetir la matriz de trazabilidad y publicarla en `docs_auditoria/`.
 
 **Termina cuando** cada requerimiento indica su estado real, con su prueba o con lo que falta para cerrarlo.
+
+**Resultado (22-12-2026):** terminada. El estado de cada requerimiento está en la [matriz final](MATRIZ_FINAL.md).
+
+- **Pruebas:** backend 323/323, frontend 246/246 y 38 comprobaciones de punta a punta en Edge, Firefox y WebKit.
+- **Diseño:** se compararon las 87 capturas con las de la etapa 0. Cambian contenidos y datos; `index.css` es idéntico.
+- **Diferencia con lo previsto:** quedan 4 requerimientos no funcionales cumplidos y no 5. RNF_08 pasó a parcial, porque la EA1 también pide paquetes independientes.
 
 ---
 

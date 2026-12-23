@@ -1,7 +1,56 @@
-OK  Faena asignada visible en el encabezado (H-03) 
-OK  Aceptar deshabilitado sin trazo (H-01) 
-OK  El trazo queda donde se dibujó en un celular de 360 px (H-02) (1442 px de tinta en la franja inferior)
-OK  Registro enviado al backend real 
-OK  Sin señal: queda guardado en el dispositivo (RF_16) 
-OK  Indicador de pendientes visible 
-OK  Al volver la señal se sincroniza solo 
+Prueba de punta a punta con datos limpios: e2e_terreno_movil.mjs
+Fecha: 22-12-2026. Edge (Chromium), Firefox y WebKit (motor de Safari), en Windows 11.
+
+== chromium
+OK    RF_02 · La faena asignada viene puesta
+OK    RF_10 · No acepta un lienzo vacío
+OK    RF_10 · El trazo queda donde se dibuja · 1457 píxeles abajo y 0 arriba
+OK    RF_08 · Envía la charla con foto y firmas
+OK    RF_16 · Sin señal, queda guardado en el dispositivo
+OK    RF_16 · Al volver la señal se envía solo
+OK    RF_08 · Los dos registros están en la lista, con firmas e integridad · 2 registros
+OK    RF_08 · El prevencionista aprueba uno y rechaza otro
+OK    RF_08 · El registro queda archivado como documento
+OK    RF_09 · Capacitación reprobada deja una reinducción pendiente
+OK    RF_08 · El supervisor corrige el registro rechazado
+OK    RF_15 · El trabajador registra una negativa sin foto
+OK    RF_15 · El prevencionista recibe la alerta y la resuelve
+OK    RNF_09 · Ninguna pantalla se desborda en 360 px
+OK    Sin errores de JavaScript ni respuestas 5xx
+chromium 159.0.4402.72: 15 de 15 correctas
+
+== firefox
+OK    RF_02 · La faena asignada viene puesta
+OK    RF_10 · No acepta un lienzo vacío
+OK    RF_10 · El trazo queda donde se dibuja · 1679 píxeles abajo y 0 arriba
+OK    RF_08 · Envía la charla con foto y firmas
+OK    RF_16 · Sin señal, queda guardado en el dispositivo
+OK    RF_16 · Al volver la señal se envía solo
+OK    RF_08 · Los dos registros están en la lista, con firmas e integridad · 2 registros
+OK    RF_08 · El prevencionista aprueba uno y rechaza otro
+OK    RF_08 · El registro queda archivado como documento
+OK    RF_09 · Capacitación reprobada deja una reinducción pendiente
+OK    RF_08 · El supervisor corrige el registro rechazado
+OK    RF_15 · El trabajador registra una negativa sin foto
+OK    RF_15 · El prevencionista recibe la alerta y la resuelve
+OK    RNF_09 · Ninguna pantalla se desborda en 360 px
+OK    Sin errores de JavaScript ni respuestas 5xx
+firefox 162.0: 15 de 15 correctas
+
+== webkit
+OK    RF_02 · La faena asignada viene puesta
+OK    RF_10 · No acepta un lienzo vacío
+OK    RF_10 · El trazo queda donde se dibuja · 1764 píxeles abajo y 0 arriba
+OK    RF_08 · Envía la charla con foto y firmas
+OK    RF_16 · Sin señal, queda guardado en el dispositivo
+OK    RF_16 · Al volver la señal se envía solo
+OK    RF_08 · Los dos registros están en la lista, con firmas e integridad · 2 registros
+OK    RF_08 · El prevencionista aprueba uno y rechaza otro
+OK    RF_08 · El registro queda archivado como documento
+OK    RF_09 · Capacitación reprobada deja una reinducción pendiente
+OK    RF_08 · El supervisor corrige el registro rechazado
+OK    RF_15 · El trabajador registra una negativa sin foto
+OK    RF_15 · El prevencionista recibe la alerta y la resuelve
+OK    RNF_09 · Ninguna pantalla se desborda en 360 px
+OK    Sin errores de JavaScript ni respuestas 5xx
+webkit 27.2: 15 de 15 correctas
