@@ -339,7 +339,7 @@ def lista_corta(datos, campo, etiqueta):
 
 
 def ocurre(t, dia):
-    if dia < t.fecha_inicio or (t.fecha_fin and dia > t.fecha_fin):
+    if dia < t.fecha_inicio or (t.fecha_fin and dia > t.fecha_fin) or (t.quitada and dia >= t.quitada):
         return False
     if t.frecuencia == TareaProgramada.Frecuencia.UNICA:
         return dia == t.fecha_inicio
@@ -348,13 +348,31 @@ def ocurre(t, dia):
     return True
 
 
+def tareas_cumplidas(tareas, desde, hasta):
+    """RF_14 (G-03): pares (tarea, día) ya hechos. Cada registro cumple una sola tarea: la que se abrió para llenarlo
+    o, si no se partió de una o esa ya tenía registro, la primera que falte de su formato en la faena."""
+    grupos, enviados = {}, {}
+    for t in sorted(tareas, key=lambda t: (t.hora, t.id)):
+        grupos.setdefault((t.formato_id, t.servicio_id), []).append(t)
+    for formato, servicio, dia, tarea in cumplidos().filter(
+            servicio__in={t.servicio_id for t in tareas}, dia__gte=desde, dia__lte=hasta).values_list('formato_id', 'servicio_id', 'dia', 'tarea_id'):
+        enviados.setdefault((formato, servicio, dia), []).append(tarea)
+    hechas = set()
+    for (formato, servicio, dia), enlaces in enviados.items():
+        del_dia = [t.id for t in grupos.get((formato, servicio), ()) if ocurre(t, dia)]
+        abiertas = [i for i in del_dia if i in enlaces]
+        libres = [i for i in del_dia if i not in enlaces]
+        hechas.update((i, dia) for i in abiertas + libres[:len(enlaces) - len(abiertas)])
+    return hechas
+
+
 class TareasProgramadasView(APIView):
     permission_classes = (IsAuthenticated,)
 
     def get(self, request):
         if puede(request.user, TRABAJADOR):
             error('Tu rol no tiene acceso a esta información', 403)
-        qs = TareaProgramada.objects.filter(servicio__in=servicios_visibles(request.user)).select_related('servicio', 'formato')
+        qs = TareaProgramada.objects.filter(servicio__in=servicios_visibles(request.user), quitada=None).select_related('servicio', 'formato')
         return Response(con_faltantes(list(qs), request.user))
 
     def post(self, request):
@@ -395,11 +413,16 @@ class TareaProgramadaDetalleView(APIView):
     def delete(self, request, pk):
         if not puede(request.user, SUPER_ADMIN, GERENTE, PREVENCIONISTA):
             error('Tu rol no puede programar tareas', 403)
-        t = TareaProgramada.objects.filter(pk=pk, servicio__in=servicios_visibles(request.user)).first()
+        t = TareaProgramada.objects.filter(pk=pk, servicio__in=servicios_visibles(request.user), quitada=None).first()
         if t is None:
             raise NotFound('Tarea no encontrada')
         auditar(request, 'ELIMINAR', 'tarea', t.id, t.formato.codigo, t.servicio.empresa)
-        t.delete()
+        if t.fecha_inicio < date.today():
+            # G-05: deja de exigirse desde hoy. Lo que se hizo o faltó en los días anteriores se conserva.
+            t.quitada = date.today()
+            t.save(update_fields=['quitada'])
+        else:
+            t.delete()
         return Response(status=204)
 
 
@@ -417,8 +440,7 @@ class CalendarioView(APIView):
             error(f'Rango no válido (máximo {MAX_DIAS_CALENDARIO} días)')
         tareas = list(TareaProgramada.objects.filter(servicio__in=servicios_visibles(request.user))
                       .select_related('servicio', 'formato'))
-        hechos = set(cumplidos().filter(empresa__in=empresas_visibles(request.user), dia__gte=desde, dia__lte=hasta)
-                     .values_list('formato_id', 'servicio_id', 'dia'))
+        hechas = tareas_cumplidas(tareas, desde, hasta)
         datos = {t['id']: t for t in con_faltantes(tareas, request.user)}
         eventos = []
         ahora = timezone.localtime().strftime('%H:%M')
@@ -426,7 +448,7 @@ class CalendarioView(APIView):
         while dia <= hasta:
             for t in tareas:
                 if ocurre(t, dia):
-                    cumplida = (t.formato_id, t.servicio_id, dia) in hechos
+                    cumplida = (t.id, dia) in hechas
                     # Hoy, una tarea se atrasa al pasar su hora: lo mismo que ven "Tareas del día" y el calendario.
                     atrasada = dia < hoy or (dia == hoy and t.hora < ahora)
                     estado = 'CUMPLIDA' if cumplida else 'ATRASADA' if atrasada else 'PENDIENTE'

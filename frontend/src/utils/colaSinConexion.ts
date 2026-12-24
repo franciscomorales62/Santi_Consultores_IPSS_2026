@@ -22,6 +22,7 @@ export interface ResumenPendiente {
   codigo: string
   formato_id: number
   servicio_id: number
+  tarea_id?: number | null
   /** Cuándo se llenó, según el dispositivo. */
   fecha: string
   hora: string
@@ -37,7 +38,7 @@ interface Guardado extends DatosProtegidos {
   id_cliente: string
   usuario_id?: number
   empresa_id?: number
-  resumen?: Pick<ResumenPendiente, 'codigo' | 'formato_id' | 'servicio_id' | 'fecha' | 'hora'>
+  resumen?: Pick<ResumenPendiente, 'codigo' | 'formato_id' | 'servicio_id' | 'tarea_id' | 'fecha' | 'hora'>
   estado: EstadoPendiente
   error?: string
   guardado: string
@@ -111,7 +112,7 @@ export async function encolar(datos: RegistroInput, u: Dueno): Promise<Pendiente
   try {
     await almacen.poner({
       id_cliente: id, usuario_id: u.id, empresa_id: datos.empresa_id, estado: p.estado, guardado: p.guardado,
-      resumen: { codigo: datos.codigo, formato_id: datos.formato_id, servicio_id: datos.servicio_id, fecha, hora },
+      resumen: { codigo: datos.codigo, formato_id: datos.formato_id, servicio_id: datos.servicio_id, tarea_id: datos.tarea_id, fecha, hora },
       ...(await cifrar(p.datos, u.clave_local)),
     })
   } catch {

@@ -292,6 +292,8 @@ export interface Registro {
   resultado?: Record<string, ResultadoPrueba>
   /** RF_09: capacitación cuya prueba se rindió. */
   capacitacion_id?: number | null
+  /** RF_14: tarea programada desde la que se llenó. */
+  tarea_id?: number | null
   tema?: string | null
   /** RF_15: decisión del prevencionista, si el registro es una negativa ya resuelta. */
   decision?: DecisionNegativa | null

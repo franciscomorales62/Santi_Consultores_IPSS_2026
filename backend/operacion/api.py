@@ -36,7 +36,7 @@ from usuarios.permisos_empresa import (
 from .horario import anotar, momento_de_creacion
 from .models import (
     A_CODIGO_BACKEND, A_CODIGO_PAUTA, AsignacionServicio, Capacitacion, CarpetaBase, Formato, Observacion, Registro, Servicio,
-    TrabajadorNomina, VersionFormato,
+    TareaProgramada, TrabajadorNomina, VersionFormato,
 )
 from .reglas import (
     PATRON_CODIGO, con_capacitacion, errores_configuracion, ids_trabajador, pide_capacitacion, resultados_prueba, sin_respuestas,
@@ -782,7 +782,7 @@ def registro_json(r, usuario=None, resumen=False):
         Registro.objects.filter(corrige=r).values_list('id', flat=True).first()
     datos = {} if resumen else {
         'valores': solo_lo_propio(r, usuario) if usuario is not None and puede(usuario, TRABAJADOR) else r.valores}
-    return {**datos, 'id': r.id, 'formato_id': r.formato_id, 'codigo': r.formato.codigo, 'formato': r.formato.nombre, 'version': r.version,
+    return {**datos, 'id': r.id, 'formato_id': r.formato_id, 'codigo': r.al_firmar()['codigo'], 'formato': r.al_firmar()['formato'], 'version': r.version,
             'empresa_id': r.empresa_id, 'servicio_id': r.servicio_id, 'usuario_id': r.usuario_id,
             'automaticos': r.automaticos, 'estado': r.estado, 'motivo': r.motivo or None,
             'hash_sha256': r.hash_sha256 or None, 'resultado': resultado, 'id_cliente': r.id_cliente,
@@ -809,7 +809,7 @@ def registros_visibles(usuario):
         # Solo los registros en que participó: su documento está enlazado a su ficha de la nómina.
         qs = qs.filter(documento__in=Documento.trabajadores.through.objects.filter(
             trabajadornomina__in=nomina_visible(usuario)).values('documento'))
-    return qs.select_related('formato', 'validado_por', 'capacitacion', 'resolucion').annotate(correccion_id=F('correccion__id'))
+    return qs.select_related('formato', 'empresa', 'servicio', 'validado_por', 'capacitacion', 'resolucion').annotate(correccion_id=F('correccion__id'))
 
 
 TAMANO_PAGINA, MAX_TAMANO_PAGINA = 20, 100
@@ -842,6 +842,11 @@ def registro_por_corregir(usuario, pk, formato):
 
 
 CODIGO_NEGATIVA = 'SC-PRP-NEG-01'
+
+
+def tarea_abierta(pk, formato, servicio):
+    """Tarea programada desde la que se llenó el registro. Si ya no corresponde, el registro se acepta igual, sin ella."""
+    return TareaProgramada.objects.filter(pk=pk, formato=formato, servicio=servicio).first() if servicio and str(pk or '').isdigit() else None
 
 
 def capacitacion_elegida(pk, empresa, original):
@@ -933,9 +938,14 @@ class RegistrosView(APIView):
         momento, revisar = momento_de_creacion(automaticos, d.get('enviado'), ahora)
         dia = timezone.localdate(momento)
         if usados:
-            fichas = {str(t.id): t for t in TrabajadorNomina.objects.filter(empresa=empresa)}
+            # RF_02 CA4 (G-02): quien trabaja con faenas asignadas solo registra a su gente. Al corregir, también a quienes ya estaban.
+            nomina = TrabajadorNomina.objects.filter(empresa=empresa)
+            if limitado_a_faenas(usuario):
+                nomina = nomina.filter(Q(servicio__in=servicios_visibles(usuario)) | Q(id__in=list(original.firmantes) if original else []))
+            fichas = {str(t.id): t for t in nomina}
             if not usados <= set(fichas):
-                error('Hay trabajadores que no pertenecen a la nómina de la empresa')
+                error('Hay trabajadores que no pertenecen a la nómina de tus faenas' if limitado_a_faenas(usuario)
+                      else 'Hay trabajadores que no pertenecen a la nómina de la empresa')
             firmantes = {i: {'nombre': fichas[i].nombre, 'rut': fichas[i].rut, 'cargo': fichas[i].cargo} for i in usados}
             if original is None:
                 de_baja_en_registro(usados, fichas, dia if automaticos.get('hora') or automaticos.get('momento') else automaticos.get('fecha'), ahora.date())
@@ -957,8 +967,10 @@ class RegistrosView(APIView):
             documento.trabajadores.set(TrabajadorNomina.objects.filter(empresa=empresa, id__in=usados))
             registro = Registro(formato=formato, version=version.version, empresa=empresa, servicio=servicio,
                                 usuario=usuario, valores=valores, automaticos=automaticos, documento=documento,
-                                id_cliente=id_cliente, resultado=resultados_prueba(campos, valores), huella_version=3, firmantes=firmantes,
+                                id_cliente=id_cliente, resultado=resultados_prueba(campos, valores), huella_version=4, firmantes=firmantes,
                                 capacitacion=capacitacion, fecha_jornada=dia if dia != ahora.date() else None)
+            registro.contexto = registro.contexto_actual()
+            registro.tarea = original.tarea if original else tarea_abierta(d.get('tarea_id'), formato, servicio)
             if original is not None:
                 registro.corrige = original
                 registro.fecha_jornada = original.fecha_jornada or timezone.localdate(original.creado)
@@ -971,7 +983,7 @@ class RegistrosView(APIView):
             except IntegrityError:
                 raise Conflicto('Este registro ya fue enviado')
             # La huella se calcula sobre lo que quedó guardado, incluida la fecha del servidor.
-            registro.refresh_from_db(fields=['valores', 'automaticos', 'resultado', 'firmantes', 'creado'])
+            registro.refresh_from_db(fields=['valores', 'automaticos', 'resultado', 'firmantes', 'contexto', 'creado'])
             registro.hash_sha256 = huella(registro)
             registro.save(update_fields=['hash_sha256'])
         archivar_pdf(registro)

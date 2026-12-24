@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useState, type FormEvent } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { ApiError } from '../api/types'
 import { useApi } from '../api/ApiContext'
@@ -6,6 +6,7 @@ import { useAuth, useUsuario } from '../auth/AuthContext'
 import { FormularioFormato } from '../components/FormularioFormato'
 import { useCarga } from '../hooks/useCarga'
 import type { Campo, Capacitacion, DatosAutomaticos, Formato, Registro, RegistroDetalle, Servicio, Trabajador, ValorCampo } from '../types'
+import { marcarPendiente, puedeSalir, useAvisoAlSalir } from '../utils/avisoSalida'
 import { conCapacitacion, pideCapacitacion } from '../utils/capacitacion'
 import { versionActual } from '../utils/constructor'
 import { horaActual, hoyIso } from '../utils/formatos'
@@ -48,11 +49,11 @@ function iniciales(campos: Campo[], nomina: Trabajador[], trabajadorId: number |
   return v
 }
 
-function Llenado({ formato, nomina, servicio, original, capacitacion, trabajadorId, volver, alLlenar }: {
+function Llenado({ formato, nomina, servicio, original, capacitacion, trabajadorId, tareaId, volver }: {
   formato: Formato; nomina: Trabajador[]; servicio?: Servicio; original?: RegistroDetalle | null
   capacitacion?: Capacitacion; trabajadorId: number | null; volver: string
-  /** Avisa si hay algo escrito que todavía no se envía ni se guarda. */
-  alLlenar(pendiente: boolean): void
+  /** Tarea del calendario desde la que se abrió. */
+  tareaId: number | null
 }) {
   const [sinConexion, setSinConexion] = useState(false)
   // RF_16: un identificador por registro; si se reintenta o se sincroniza después, el servidor no lo duplica.
@@ -69,7 +70,7 @@ function Llenado({ formato, nomina, servicio, original, capacitacion, trabajador
   const [guardado, setGuardado] = useState<Registro | null>(null)
 
   function cambiar(id: string, valor: ValorCampo) {
-    alLlenar(true)
+    marcarPendiente(true)
     const nuevos = { ...valores, [id]: valor }
     setValores((v) => ({ ...v, [id]: valor }))
     if (!Object.keys(errores).length) return
@@ -102,23 +103,24 @@ function Llenado({ formato, nomina, servicio, original, capacitacion, trabajador
         servicio_id: servicio?.id ?? 0, usuario_id: usuario.id, valores, automaticos, id_cliente: idCliente,
         ...(original ? { corrige: original.id } : {}),
         ...(capacitacion ? { capacitacion_id: capacitacion.id } : {}),
+        ...(tareaId ? { tarea_id: tareaId } : {}),
       }
       if (sesionSinConexion || (typeof navigator !== 'undefined' && navigator.onLine === false)) {
         await encolar(datos, usuario)
-        alLlenar(false)
+        marcarPendiente(false)
         setSinConexion(true)
         return
       }
       try {
         setGuardado(await api.crearRegistro(datos))
-        alLlenar(false)
+        marcarPendiente(false)
         // La copia sin señal pasa a mostrar esta tarea como realizada.
         actualizarCopia(api, usuario, true).catch(() => undefined)
       } catch (err) {
         // Sesión vencida mientras llenaba: el registro queda en el dispositivo y se envía al volver a ingresar.
         if (!esErrorDeRed(err) && !esSesionVencida(err)) throw err
         await encolar(datos, usuario)
-        alLlenar(false)
+        marcarPendiente(false)
         setSinConexion(true)
       }
     } catch (err) {
@@ -234,12 +236,9 @@ export function LlenarFormato({ codigo }: { codigo?: string }) {
   const [elegida, setElegida] = useState<number | null>(Number(parametros.get('servicio')) || null)
   const [capacitacionId, setCapacitacionId] = useState<number | null>(Number(parametros.get('capacitacion')) || null)
   // F-04: otra faena u otra capacitación abre un formulario nuevo. Si ya hay algo escrito, se pregunta antes.
-  const pendiente = useRef(false)
-  const alLlenar = (p: boolean) => { pendiente.current = p }
+  useAvisoAlSalir()
   function cambiarDe(que: string, aplicar: () => void) {
-    if (pendiente.current && !window.confirm(`Si cambias ${que}, se borrará lo que llevas escrito, incluidas las firmas. ¿Quieres cambiarla?`)) return
-    pendiente.current = false
-    aplicar()
+    if (puedeSalir(`Si cambias ${que}, se borrará lo que llevas escrito, incluidas las firmas. ¿Quieres cambiarla?`)) aplicar()
   }
   if (cargando) return <p className="cargando">Cargando…</p>
   // Si falla una recarga (por ejemplo, al recuperar la señal), no se pierde lo que se está llenando.
@@ -298,7 +297,8 @@ export function LlenarFormato({ codigo }: { codigo?: string }) {
       )}
       {(!pide || capacitacion) && (
         <Llenado key={`${servicioId ?? 0}-${capacitacion?.id ?? 0}`} formato={formato} nomina={nomina} servicio={servicio} original={original}
-          capacitacion={capacitacion} volver={volver} alLlenar={alLlenar}
+          capacitacion={capacitacion} volver={volver}
+          tareaId={servicioId === Number(parametros.get('servicio')) ? Number(parametros.get('tarea')) || null : null}
           trabajadorId={esTrabajador ? nominaTotal[0].id : Number(parametros.get('trabajador')) || null} />
       )}
     </>

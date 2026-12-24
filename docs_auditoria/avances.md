@@ -414,10 +414,27 @@ Fecha: 23-12-2026. Origen: [INFORME_IPSS.md](INFORME_IPSS.md).
 
 ---
 
+## Correcciones de la última comprobación
+
+Fecha: 24-12-2026. Origen: [INFORME_ipss2.md](INFORME_ipss2.md).
+
+| Tema | Antes | Ahora | Archivo principal |
+|---|---|---|---|
+| **G-01** Datos del registro firmado | Renombrar la faena, el mandante, el formato o la empresa cambiaba los registros ya firmados | El registro guarda esos datos como estaban al enviarlo y la huella los cubre | `operacion/models.py`, `pdf_registro.py`, migración `0010` |
+| **G-01** Bitácora de faenas | Solo anotaba el nombre nuevo | Anota cada dato anterior y el nuevo | `api_cierre.py` |
+| **G-02** Trabajadores del registro | Un supervisor podía incluir a personas de otras faenas de la empresa | El servidor solo acepta a las de sus faenas | `api.py` |
+| **G-03** Tareas del mismo formato | Un registro daba por hechas todas las del día | Cada registro cumple una sola tarea, también sin conexión | `api_ea3.py` (`tareas_cumplidas`), `formatos.ts` (`tareasCumplidas`) |
+| **G-04** Salir del formulario | Se perdía todo sin aviso | Pregunta antes, también con el botón Atrás y al recargar | `avisoSalida.ts` (nuevo), `LlenarFormato.tsx`, `Layout.tsx` |
+| **G-05** Quitar una tarea | Borraba sus días anteriores y subía el avance | Deja de exigirse desde hoy, conserva el historial y pide confirmación | `api_ea3.py`, `Calendario.tsx` |
+
+**Comprobado:** backend 346 de 346, frontend 260 de 260, y en Edge 65 de 65 comprobaciones de los recorridos. Sin cambios en los estilos.
+
+---
+
 ## Antes de publicar
 
 1. Enviar los registros pendientes de todos los dispositivos. Las asistencias "Presente" sin firma y los adjuntos antiguos guardados solo con su nombre serán rechazados.
-2. Respaldar la base de datos: hay siete migraciones nuevas (`usuarios/0015` y `0016`, y `operacion/0005` a `0009`).
+2. Respaldar la base de datos: hay ocho migraciones nuevas (`usuarios/0015` y `0016`, y `operacion/0005` a `0010`).
 3. Asignar faenas a los supervisores. Sin ellas no pueden registrar.
 4. Revisar que cada trabajador con cuenta tenga una ficha en la nómina con el mismo RUT.
 5. Resolver los documentos "Por asignar".

@@ -68,7 +68,7 @@ export function Registros() {
               <div className="registro-cab">
                 <div>
                   <span className="eyebrow">{r.codigo} · v{r.version}</span>
-                  <strong>{f?.nombre ?? r.formato}</strong>
+                  <strong>{r.formato ?? f?.nombre}</strong>
                   <small>N.º {r.id} · {r.automaticos.fecha} {r.automaticos.hora} · {r.automaticos.usuario}</small>
                 </div>
                 <span className={`badge reg-${r.estado.toLowerCase()}`}>{NOMBRE_ESTADO_REGISTRO[r.estado]}</span>

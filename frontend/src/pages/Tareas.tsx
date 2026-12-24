@@ -83,7 +83,7 @@ export function Tareas() {
       <ul className="tareas">
         {tareas.map((t, i) => (
           <li key={t.clave} className={`tarea tarea-${t.estado.toLowerCase()}`} style={{ '--i': i } as CSSProperties}>
-            <Link to={`/tareas/${t.formato.id}${t.programada ? `?servicio=${t.programada.servicio_id}` : ''}`}>
+            <Link to={`/tareas/${t.formato.id}${t.programada ? `?servicio=${t.programada.servicio_id}&tarea=${t.programada.tarea_id}` : ''}`}>
               <span className="tarea-codigo">{t.formato.codigo}</span>
               <strong>{t.formato.nombre}</strong>
               <small>

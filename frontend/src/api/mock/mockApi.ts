@@ -13,7 +13,7 @@ import { formatearRut, limpiarRut, validarRut } from '../../utils/rut'
 import { agregarVersion, PATRON_CODIGO, validarConfiguracion, versionActual } from '../../utils/constructor'
 import { semaforo } from '../../utils/cumplimiento'
 import { conCapacitacion, pideCapacitacion, preguntasSinRespuesta, resultadosPrueba, sinRespuestas } from '../../utils/capacitacion'
-import { CODIGO_NEGATIVA, horaActual, hoyIso } from '../../utils/formatos'
+import { CODIGO_NEGATIVA, horaActual, hoyIso, tareasCumplidas } from '../../utils/formatos'
 import { validarRegistro as validarValores } from '../../utils/validacion'
 import {
   CLAVE_DEMO, CLAVE_INICIAL, documentosIniciales, empresasIniciales, serviciosIniciales, trabajadoresIniciales, usuariosIniciales,
@@ -116,13 +116,15 @@ export function crearMockApi(retardoMs = 250): ApiService {
   const documentoDe = new Map<number, number>()
   const diaDe = (r: Registro) => r.fecha_jornada ?? r.automaticos.fecha
   /** B-08: un registro rechazado no da la tarea por hecha. */
-  const cumplida = (t: TareaProgramada, dia: string) => registros.some((r) => r.formato_id === t.formato_id
-    && r.servicio_id === t.servicio_id && r.estado !== 'RECHAZADO' && diaDe(r) === dia)
+  const cumplida = (t: TareaProgramada, dia: string) => tareasCumplidas(tareas.filter((x) => ocurreEl(x, dia)),
+    registros.filter((r) => r.estado !== 'RECHAZADO' && diaDe(r) === dia)).has(t.id)
+  /** G-05: desde qué día dejó de exigirse cada tarea quitada. */
+  const quitadas = new Map<number, string>()
   const usuarioActual = () => usuarios.find((u) => u.id === sesionActual) ?? usuarios[0]
   const lunes = (() => { const d = new Date(); const dia = (d.getDay() + 6) % 7; return sumarDias(d.toISOString().slice(0, 10), -dia) })()
   const empresaDeServicio = (id: number) => servicios.find((s) => s.id === id)?.empresa_id ?? -1
   const ocurreEl = (t: TareaProgramada, dia: string) => {
-    if (dia < t.fecha_inicio || (t.fecha_fin && dia > t.fecha_fin)) return false
+    if (dia < t.fecha_inicio || (t.fecha_fin && dia > t.fecha_fin) || dia >= (quitadas.get(t.id) ?? '9999')) return false
     if (t.frecuencia === 'UNICA') return dia === t.fecha_inicio
     if (t.frecuencia === 'SEMANAL') return new Date(dia + 'T12:00:00Z').getUTCDay() === new Date(t.fecha_inicio + 'T12:00:00Z').getUTCDay()
     return true
@@ -544,7 +546,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
       }
       const registro: Registro = { ...datos, capacitacion_id: capacitacion?.id ?? null, tema: capacitacion?.tema ?? null, decision: null,
         resultado: resultadosPrueba(campos, datos.valores), id: registros.length + 1, estado: 'ENVIADO', creado: new Date().toISOString(),
-        fecha_jornada: original ? original.fecha_jornada ?? original.automaticos.fecha : null }
+        fecha_jornada: original ? original.fecha_jornada ?? original.automaticos.fecha : null, tarea_id: original ? original.tarea_id : datos.tarea_id }
       registros = [...registros.map((r) => (r.id === original?.id ? { ...r, correccion: registro.id } : r)), registro]
       const docOriginal = documentos.find((d) => original && d.id === documentoDe.get(original.id))
       if (docOriginal) docOriginal.obligatorio = false
@@ -713,7 +715,7 @@ export function crearMockApi(retardoMs = 250): ApiService {
     // RF_13
     async listarTareasProgramadas() {
       const u = usuarioActual()
-      return esperar(tareas.filter((t) => faenaVisible(u, t.servicio_id)).map(conFaltantes))
+      return esperar(tareas.filter((t) => faenaVisible(u, t.servicio_id) && !quitadas.has(t.id)).map(conFaltantes))
     },
     async programarTarea(datos) {
       const u = usuarioActual()
@@ -734,8 +736,9 @@ export function crearMockApi(retardoMs = 250): ApiService {
     },
     async eliminarTareaProgramada(id) {
       const i = tareas.findIndex((x) => x.id === id)
-      if (i < 0) throw new ApiError('Tarea no encontrada', 404)
-      tareas.splice(i, 1)
+      if (i < 0 || quitadas.has(id)) throw new ApiError('Tarea no encontrada', 404)
+      if (tareas[i].fecha_inicio < hoyIso()) quitadas.set(id, hoyIso())
+      else tareas.splice(i, 1)
       return esperar(undefined)
     },
     async calendario(desde, hasta) {
@@ -851,11 +854,14 @@ export function crearMockApi(retardoMs = 250): ApiService {
           const porcentaje = requeridos ? Math.floor((100 * vigentes) / requeridos) : 100
           const documentosFaena = documentosDe(s.id)
           const restan = s.fecha_termino ? Math.round((Date.parse(s.fecha_termino) - Date.parse(hoy)) / 86400000) : null
-          const pendiente = vigentes < requeridos || documentosFaena.vigentes < documentosFaena.requeridos || tareas.some((t) => t.servicio_id === s.id && faltantes(t).length > 0)
+          const pendiente = vigentes < requeridos || documentosFaena.vigentes < documentosFaena.requeridos || tareas.some((t) => t.servicio_id === s.id && !quitadas.has(t.id) && faltantes(t).length > 0)
           return { id: s.id, empresa_id: s.empresa_id, nombre: s.nombre, requeridos, vigentes, porcentaje, semaforo: semaforo(porcentaje), documentos: documentosFaena,
             dias_restantes: restan, alerta_termino: restan !== null && restan >= 0 && restan <= 3 && pendiente }
         }), cierres.filter((c) => faenaVisible(u, c.servicio_id) && c.fecha >= sumarDias(hoy, -30)).flatMap((c) => c.pendientes
-          .filter((p) => !registros.some((r) => r.codigo === p.codigo && r.servicio_id === c.servicio_id && r.estado !== 'RECHAZADO' && diaDe(r) === c.fecha))
+          .filter((p) => {
+            const t = tareas.find((x) => x.id === p.tarea_id && ocurreEl(x, c.fecha))
+            return t ? !cumplida(t, c.fecha) : !registros.some((r) => r.codigo === p.codigo && r.servicio_id === c.servicio_id && r.estado !== 'RECHAZADO' && diaDe(r) === c.fecha)
+          })
           .map((p) => ({ cierre_id: c.id, servicio_id: c.servicio_id, faena: servicios.find((s) => s.id === c.servicio_id)!.nombre, fecha: c.fecha,
             codigo: p.codigo, formato: p.formato, observaciones: c.observaciones })))))
     },

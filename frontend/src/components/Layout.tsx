@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useApi } from '../api/ApiContext'
 import { alCambiarCola, contarPendientes, sincronizar } from '../utils/colaSinConexion'
+import { puedeSalir } from '../utils/avisoSalida'
 import { actualizarCopia } from '../utils/copiaLocal'
 import { LogoMarca } from './Iconos'
 import { useAuth, useUsuario } from '../auth/AuthContext'
@@ -53,7 +54,7 @@ function IndicadorCola() {
     return () => { vigente = false; clearInterval(t); quitar(); window.removeEventListener('online', alVolver); window.removeEventListener('offline', alPerder) }
   }, [api, usuario, sinConexion])
   // No se interrumpe a quien está llenando un formulario: se le pide ingresar al salir de él.
-  const llenando = /^\/tareas\/./.test(pathname)
+  const llenando = /^\/tareas\/.|^\/registros\/negativa/.test(pathname)
   useEffect(() => { if (debeIngresar && !llenando) pedirIngreso() }, [debeIngresar, llenando, pedirIngreso])
   const conectado = enLinea && !sinConexion
   if (conectado && pendientes === 0) return null
@@ -72,6 +73,7 @@ export function Layout() {
   const actual = opciones.find((o) => o.actual)?.seleccion ?? ''
 
   async function elegirEmpresa(seleccion: string) {
+    if (!puedeSalir()) return
     const u = await cambiarEmpresa(seleccion)
     navigate(`/${seccionInicial(u.rol)}`, { replace: true })
   }
@@ -79,6 +81,7 @@ export function Layout() {
   const { pathname } = useLocation()
 
   function salir() {
+    if (!puedeSalir()) return
     cerrarSesion()
     navigate('/login', { replace: true })
   }

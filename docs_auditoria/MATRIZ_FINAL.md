@@ -1,6 +1,6 @@
 # Matriz final de requerimientos
 
-Fecha: 22-12-2026 · Rama `cierre-final` · Reemplaza la matriz de la sección 1 del [informe de brechas](INFORME_BRECHAS_2.md). Revisada por la [auditoría final](INFORME_IPSS.md), que lista los hallazgos menores pendientes.
+Fecha: 22-12-2026 · Rama `cierre-final` · Reemplaza la matriz de la sección 1 del [informe de brechas](INFORME_BRECHAS_2.md). Actualizada el 24-12-2026 con la [última comprobación](INFORME_ipss2.md). Revisada por la [auditoría final](INFORME_IPSS.md), que lista los hallazgos menores pendientes.
 
 | | Cumplidos | Parciales | Pendientes |
 |---|:-:|:-:|:-:|
@@ -16,7 +16,7 @@ La columna "Prueba" indica dónde está la evidencia: `u/` = `backend/usuarios/`
 | ID | Estado | Prueba | Observación |
 |---|---|---|---|
 | RF_01 Autenticación | **Cumplido** | `u/test_bloqueo_rf01.py`, `u/test_recuperacion_rf01.py`, E2E | El enlace para recuperar la clave necesita una cuenta de correo en el servidor |
-| RF_02 Roles | **Cumplido** | `u/test_matriz_rf02.py`, `o/tests_etapa2.py`, E2E | Usa los 6 roles de la pauta de la clienta, no los de la EA1 |
+| RF_02 Roles | **Cumplido** | `u/test_matriz_rf02.py`, `o/tests_etapa2.py`, `o/tests_cierre_final.py`, E2E | Usa los 6 roles de la pauta de la clienta, no los de la EA1 |
 | RF_03 Multiempresa | **Cumplido** | `u/test_aislamiento_rnf02.py`, `u/test_empresas_rf03.py`, E2E | |
 | RF_04 Usuarios por empresa | **Cumplido** | `u/test_cierre_rf04.py`, E2E | |
 | RF_05 Estructura documental | **Cumplido** | `u/test_documentos_rf05.py`, `o/tests_etapa2.py`, E2E | |
@@ -28,7 +28,7 @@ La columna "Prueba" indica dónde está la evidencia: `u/` = `backend/usuarios/`
 | RF_11 Panel de cumplimiento | **Cumplido** | `o/tests_etapa4.py`, E2E | |
 | RF_12 Auditoría | **Cumplido** | `o/tests_ea3.py`, `o/tests_cierre.py`, `frontend/src/test/cierre_auditoria.test.tsx`, E2E | |
 | RF_13 Faenas | **Cumplido** | `o/tests_etapa5.py`, E2E | |
-| RF_14 Cierre diario | **Cumplido** | `o/tests_etapa5.py`, E2E | |
+| RF_14 Cierre diario | **Cumplido** | `o/tests_etapa5.py`, `o/tests_cierre_final.py`, E2E | |
 | RF_15 Negativa a una tarea | **Cumplido** | `o/tests_etapa5.py`, E2E | |
 | RF_16 Sin conexión | **Cumplido** | `o/tests_etapa6.py`, `frontend/src/test/etapa6.test.tsx`, E2E | Abrir la app cerrada y sin señal se comprobó solo en Edge |
 

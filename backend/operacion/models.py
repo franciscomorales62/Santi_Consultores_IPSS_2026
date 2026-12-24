@@ -130,11 +130,15 @@ class Registro(models.Model):
     # RNF_03: huella SHA-256 guardada al crear el registro (permite detectar alteraciones posteriores).
     hash_sha256 = models.CharField(max_length=64, blank=True, default='')
     # B-26: qué datos cubre la huella (1: valores y datos automáticos; 2: además autor, empresa, faena, versión y fecha;
-    # 3: además la identidad de quienes firman y de quien valida).
+    # 3: además la identidad de quienes firman y de quien valida; 4: además `contexto`).
     huella_version = models.PositiveSmallIntegerField(default=1)
     # RF_10 (F-01): nombre, RUT y cargo que tenía cada trabajador al enviar el registro, por id de su ficha.
     firmantes = models.JSONField(default=dict, blank=True)
     validador_nombre = models.CharField(max_length=310, blank=True, default='')
+    # RF_10 (G-01): empresa, faena, mandante y formato como se llamaban al enviar el registro.
+    contexto = models.JSONField(default=dict, blank=True)
+    # RF_14 (G-03): tarea programada desde la que se llenó. Vacío si no se partió de una.
+    tarea = models.ForeignKey('TareaProgramada', on_delete=models.SET_NULL, null=True, blank=True, related_name='registros')
     # Huella de la aprobación o el rechazo: estado, motivo, validador y fecha.
     hash_validacion = models.CharField(max_length=64, blank=True, default='')
     # B-08: registro rechazado que este corrige. El original se conserva sin cambios.
@@ -150,6 +154,15 @@ class Registro(models.Model):
 
     class Meta:
         ordering = ('-creado', '-id')
+
+    def contexto_actual(self):
+        s = self.servicio
+        return {'codigo': self.formato.codigo, 'formato': self.formato.nombre, 'empresa': self.empresa.razon_social, 'rut': self.empresa.rut,
+                'faena': s.nombre if s else None, 'mandante': s.mandante if s else None}
+
+    def al_firmar(self):
+        """Los datos con que se muestra el registro: los del momento de la firma, aunque después cambien."""
+        return self.contexto or self.contexto_actual()
 
 
 class ResolucionNegativa(models.Model):
@@ -254,6 +267,8 @@ class TareaProgramada(models.Model):
     cargos = models.JSONField(default=list, blank=True)
     procedimiento = models.CharField(max_length=180, blank=True, default='')
     documentos = models.JSONField(default=list, blank=True)
+    # G-05: desde este día ya no se exige. Los días anteriores siguen contando en el calendario y el avance.
+    quitada = models.DateField(null=True, blank=True)
 
     class Meta:
         ordering = ('fecha_inicio', 'hora', 'id')

@@ -6,7 +6,7 @@ import type { EventoCalendario, Formato, RegistroResumen, Servicio, Sesion, Trab
 import { aBase64, cifrarCon, claveDesdeContrasena, descifrarCon, desdeBase64, cifrar, descifrar, type DatosProtegidos } from './cifradoLocal'
 import { crearAlmacen } from './almacenLocal'
 import type { ResumenPendiente } from './colaSinConexion'
-import { hoyIso, horaActual } from './formatos'
+import { hoyIso, horaActual, tareasCumplidas } from './formatos'
 
 /** Formatos que se pueden llenar partiendo sin señal (RF_16 CA1): charla diaria y asistencia. */
 export const FORMATOS_SIN_SENAL = ['SC-PRP-CHA-01', 'SC-RRHH-ASI-01']
@@ -112,8 +112,10 @@ export function tareasSinSenal(copia: CopiaLocal, pendientes: ResumenPendiente[]
     id: -1 - i, formato_id: p.formato_id, codigo: p.codigo, version: 0, empresa_id: u.empresa_id ?? 0, servicio_id: p.servicio_id, usuario_id: u.id, estado: 'ENVIADO' as const,
     automaticos: { fecha: p.fecha, hora: p.hora, usuario: u.nombre, dispositivo: '', version_formato: 0, gps: null },
   })) satisfies RegistroResumen[]
-  const eventos = copia.eventos.filter((e) => e.fecha === hoy).map((e): EventoCalendario => ({
-    ...e, estado: e.estado === 'CUMPLIDA' || hechos.some((p) => p.formato_id === e.formato_id && p.servicio_id === e.servicio_id) ? 'CUMPLIDA'
+  const deHoy = copia.eventos.filter((e) => e.fecha === hoy)
+  const cumplidas = tareasCumplidas(deHoy.filter((e) => e.estado !== 'CUMPLIDA').map((e) => ({ ...e, id: e.tarea_id })), hechos)
+  const eventos = deHoy.map((e): EventoCalendario => ({
+    ...e, estado: e.estado === 'CUMPLIDA' || cumplidas.has(e.tarea_id) ? 'CUMPLIDA'
       : e.hora <= horaActual(ahora) ? 'ATRASADA' : 'PENDIENTE' }))
   return { registros, eventos }
 }

@@ -63,6 +63,7 @@ export function Calendario() {
   }
 
   async function quitar(id: number) {
+    if (!window.confirm('¿Quitar esta tarea? Desde hoy deja de exigirse. Los días anteriores se conservan en el calendario y en el avance.')) return
     await api.eliminarTareaProgramada(id)
     recargar()
   }

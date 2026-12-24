@@ -190,6 +190,8 @@ def huella(registro):
             'id_cliente': registro.id_cliente, 'resultado': registro.resultado})
         if registro.huella_version >= 3:
             contenido['firmantes'] = registro.firmantes
+        if registro.huella_version >= 4:
+            contenido['contexto'] = registro.contexto
         if registro.capacitacion_id:
             c = registro.capacitacion
             contenido['capacitacion'] = {'id': c.pk, 'tema': c.tema, 'contenido': c.contenido, 'preguntas': c.preguntas,
@@ -283,7 +285,7 @@ def generar_pdf_cierre(cierre, registros):
                                  f'{timezone.localtime(cierre.creado):%d-%m-%Y %H:%M}']]),
          Paragraph(f'Registros de la jornada ({len(registros)})', H)]
     h.append(_lista(['Folio', 'Documento', 'Hora', 'Registrado por', 'Estado'],
-                    [[f'{r.id:06d}', f'{r.formato.codigo} · {r.formato.nombre}', creado_en(r).strftime('%H:%M'),
+                    [[f'{r.id:06d}', '{codigo} · {formato}'.format(**r.al_firmar()), creado_en(r).strftime('%H:%M'),
                       r.automaticos.get('usuario'), NOMBRE_ESTADO.get(r.estado, r.estado)] for r in registros],
                     [1.8, 6.2, 1.5, 3.5, 3.5]) if registros else Paragraph('No hay registros en esta jornada.', N))
     h.append(Paragraph(f'Pendientes al cerrar ({len(cierre.pendientes)})', H))
@@ -298,21 +300,21 @@ def generar_pdf(registro):
     """Devuelve los bytes del PDF de respaldo del registro."""
     version = VersionFormato.objects.filter(formato=registro.formato, version=registro.version).first()
     campos = con_capacitacion(version.campos, registro.capacitacion) if version else []
-    formato, empresa, servicio = registro.formato, registro.empresa, registro.servicio
+    datos = registro.al_firmar()
     cache = {'__empresa': registro.empresa_id, '__firmantes': registro.firmantes}
     local = timezone.localtime(registro.creado)
 
     h = []
-    h.append(Paragraph(f'{_txt(formato.nombre)}', TITULO))
-    h.append(Paragraph(f'Código {_txt(formato.codigo)} · versión {registro.version} · folio N.º {registro.id:06d}', SUB))
+    h.append(Paragraph(f'{_txt(datos["formato"])}', TITULO))
+    h.append(Paragraph(f'Código {_txt(datos["codigo"])} · versión {registro.version} · folio N.º {registro.id:06d}', SUB))
     h.append(Spacer(1, 8))
 
     def nombre(u):
         return (u.get_full_name().strip() or u.username) if u else '—'
 
     ficha = [
-        ['Empresa', f'{empresa.razon_social} (RUT {empresa.rut})'],
-        ['Servicio / faena', f'{servicio.nombre} · mandante {servicio.mandante or "—"}' if servicio else '—'],
+        ['Empresa', f'{datos["empresa"]} (RUT {datos["rut"]})'],
+        ['Servicio / faena', f'{datos["faena"]} · mandante {datos["mandante"] or "—"}' if datos['faena'] else '—'],
         ['Fecha y hora (servidor)', local.strftime('%d-%m-%Y %H:%M:%S')],
         *([['Llenado en el dispositivo', f'{creado_en(registro):%d-%m-%Y %H:%M}']] if llego_despues(registro) else []),
         *([['Hora por revisar', f'El dispositivo marcaba {registro.automaticos.get("hora_dispositivo") or "—"}']]
@@ -378,12 +380,12 @@ def generar_pdf(registro):
         f'{timezone.localtime().strftime("%d-%m-%Y %H:%M")}. La huella permite verificar que los datos no fueron '
         'modificados después del registro; las acciones sobre este registro constan en la bitácora de auditoría.', CHICO))
 
-    return _construir(h, f'{formato.codigo} · folio {registro.id:06d}', f'{formato.codigo} folio {registro.id}')
+    return _construir(h, f'{datos["codigo"]} · folio {registro.id:06d}', f'{datos["codigo"]} folio {registro.id}')
 
 
 def nombre_archivo(registro):
     fecha = creado_en(registro).strftime('%Y%m%d')
-    return f'{registro.formato.codigo}_{fecha}_folio{registro.id:06d}.pdf'
+    return f'{registro.al_firmar()["codigo"]}_{fecha}_folio{registro.id:06d}.pdf'
 
 
 __all__ = ['generar_pdf', 'generar_pdf_cierre', 'archivar_pdf', 'huella_validacion', 'nombre_archivo', 'huella', 'verificar', 'datetime']

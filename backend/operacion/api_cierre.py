@@ -18,7 +18,7 @@ from .api import (
     limitado_a_faenas, puede, registro_json,
     registros_visibles, respuesta_pdf, servicio_json, servicios_visibles, solo_no_trabajador, trabajador_json,
 )
-from .api_ea3 import auditar, faltantes_de, ocurre
+from .api_ea3 import auditar, faltantes_de, ocurre, tareas_cumplidas
 from .cumplimiento import Calculo, fila, item_json, porcentaje, registrar_cambios, semaforo
 from .horario import creado_en
 from .models import (
@@ -41,12 +41,22 @@ def solo_admins(usuario):
 # Faenas (servicios) y nómina
 # ---------------------------------------------------------------------------
 
+def cambios_de(antes, ahora):
+    """RF_12: cada dato que cambió, con su valor anterior y el nuevo."""
+    return [f'{k}: {v or "vacío"} → {ahora[k] or "vacío"}' for k, v in antes.items() if v != ahora[k]]
+
+
+def datos_faena(s):
+    return {'nombre': s.nombre, 'mandante': s.mandante, 'lugar': s.lugar, 'inicio': s.fecha_inicio, 'término': s.fecha_termino}
+
+
 def guardar_servicio(request, s):
     # RF_13 CA1: la faena la crea el administrador o el prevencionista. La nómina sigue siendo del administrador.
     if not puede(request.user, *ADMINS, PREVENCIONISTA):
         error('Tu rol no puede gestionar faenas', 403)
     d = request.data
     nuevo = s.pk is None
+    antes = {} if nuevo else datos_faena(s)
     if nuevo or 'empresa_id' in d:
         s.empresa = empresa_permitida(request.user, d.get('empresa_id', s.empresa_id if not nuevo else None))
     for campo in ('nombre', 'mandante', 'lugar'):
@@ -66,7 +76,7 @@ def guardar_servicio(request, s):
     if nuevo and limitado_a_faenas(request.user):
         # Si trabaja con faenas asignadas, sin esto no vería la que acaba de crear.
         AsignacionServicio.objects.create(usuario=request.user, servicio=s)
-    auditar(request, 'CREAR' if nuevo else 'EDITAR', 'faena', s.id, s.nombre, s.empresa)
+    auditar(request, 'CREAR' if nuevo else 'EDITAR', 'faena', s.id, ' · '.join([s.nombre, *cambios_de(antes, datos_faena(s))]), s.empresa)
     registrar_cambios([s.empresa], request.user)
     return Response(servicio_json(s), status=201 if nuevo else 200)
 
@@ -114,8 +124,7 @@ def guardar_trabajador(request, t):
         error('Ya existe un trabajador con ese RUT en la empresa')
     # RF_12 (F-01): la bitácora conserva los datos anteriores de la ficha.
     ahora = {'nombre': t.nombre, 'RUT': t.rut, 'cargo': t.cargo, 'faena': servicio.nombre}
-    cambios = [f'{k}: {v or "vacío"} → {ahora[k] or "vacío"}' for k, v in antes.items() if v != ahora[k]]
-    auditar(request, accion, 'nomina', t.id, ' · '.join([t.nombre, *cambios]), t.empresa)
+    auditar(request, accion, 'nomina', t.id, ' · '.join([t.nombre, *cambios_de(antes, ahora)]), t.empresa)
     # RF_07 CA2: al quedar en una faena, se le exigen los documentos de la base legal y del mandante.
     registrar_cambios([t.empresa], request.user)
     return Response(trabajador_json(t), status=201 if nuevo else 200)
@@ -194,9 +203,9 @@ class RegistroDetalleView(APIView):
         campos = con_capacitacion(version.campos, r.capacitacion) if version else []
         if not puede(request.user, *ADMINS, PREVENCIONISTA):
             campos = sin_respuestas(campos)
-        return Response({**registro_json(r, request.user), 'formato': r.formato.nombre, 'campos': campos,
+        return Response({**registro_json(r, request.user), 'campos': campos,
                          'resolucion': resolucion_json(r.resolucion) if hasattr(r, 'resolucion') else None,
-                         'servicio': r.servicio.nombre if r.servicio else None, 'usuario': r.automaticos.get('usuario'),
+                         'servicio': r.al_firmar()['faena'], 'usuario': r.automaticos.get('usuario'),
                          'nomina': nomina, 'integro': verificar(r)})
 
 
@@ -263,14 +272,14 @@ def cumplimiento_faena(servicio, hoy):
     desde = max(servicio.fecha_inicio, hoy - timedelta(days=30))
     hasta = min(servicio.fecha_termino or hoy, hoy)
     tareas = list(TareaProgramada.objects.filter(servicio=servicio))
-    hechos = set(cumplidos().filter(servicio=servicio).values_list('formato_id', 'dia'))
+    hechas = tareas_cumplidas(tareas, desde, hasta)
     total = cumplidas = 0
     dia = desde
     while dia <= hasta:
         for t in tareas:
             if ocurre(t, dia):
                 total += 1
-                cumplidas += (t.formato_id, dia) in hechos
+                cumplidas += (t.id, dia) in hechas
         dia += timedelta(days=1)
     dias_restantes = (servicio.fecha_termino - hoy).days if servicio.fecha_termino else None
     return total, cumplidas, dias_restantes
@@ -306,7 +315,7 @@ def filas_faenas(usuario, calculo, hoy):
         documentos = fila([i for i in calculo.exigidos if s.id in i['servicio_ids']])
         # RF_13 CA3: solo se avisa si algo sigue pendiente (tareas, documentos exigidos o los que pide una tarea).
         pendiente = cumplidas < total or documentos['vigentes'] < documentos['requeridos'] or any(
-            faltantes(t.documentos, s) for t in s.tareas.all())
+            faltantes(t.documentos, s) for t in s.tareas.all() if t.quitada is None)
         filas.append({'id': s.id, 'empresa_id': s.empresa_id, 'nombre': s.nombre, 'requeridos': total,
                       'vigentes': cumplidas, 'porcentaje': pct, 'semaforo': semaforo(pct), 'dias_restantes': restantes,
                       'alerta_termino': restantes is not None and 0 <= restantes <= 3 and pendiente,
@@ -318,11 +327,16 @@ def pendientes_justificados(usuario, hoy):
     """RF_14 CA2: lo que quedó pendiente en un cierre con observaciones sigue a la vista hasta que se completa (30 días)."""
     desde = hoy - timedelta(days=30)
     faenas = servicios_visibles(usuario)
+    tareas = {t.id: t for t in TareaProgramada.objects.filter(servicio__in=faenas)}
+    hechas = tareas_cumplidas(tareas.values(), desde, hoy)
     hechos = set(cumplidos().filter(servicio__in=faenas, dia__gte=desde).values_list('servicio_id', 'dia', 'formato__codigo'))
     return [{'cierre_id': c.id, 'servicio_id': c.servicio_id, 'faena': c.servicio.nombre, 'fecha': c.fecha.isoformat(),
              'codigo': p['codigo'], 'formato': p['formato'], 'observaciones': c.observaciones}
             for c in CierreDiario.objects.filter(servicio__in=faenas, fecha__gte=desde).select_related('servicio').order_by('-fecha', 'id')
-            for p in c.pendientes if (c.servicio_id, c.fecha, p['codigo']) not in hechos]
+            for p in c.pendientes if not (
+                # Una tarea quitada ese mismo día ya no está en el calendario: basta con que haya un registro de su formato.
+                (p.get('tarea_id'), c.fecha) in hechas if p.get('tarea_id') in tareas and ocurre(tareas[p['tarea_id']], c.fecha)
+                else (c.servicio_id, c.fecha, p['codigo']) in hechos)]
 
 
 class CumplimientoView(APIView):
@@ -354,10 +368,10 @@ class CumplimientoView(APIView):
 
 def jornada(servicio, dia):
     """(cantidad de tareas programadas, las que siguen pendientes) de un día."""
-    hechos = set(cumplidos().filter(servicio=servicio, dia=dia).values_list('formato_id', flat=True))
     tareas = [t for t in TareaProgramada.objects.filter(servicio=servicio).select_related('formato') if ocurre(t, dia)]
+    hechas = tareas_cumplidas(tareas, dia, dia)
     return len(tareas), [{'tarea_id': t.id, 'codigo': t.formato.codigo, 'formato': t.formato.nombre, 'hora': t.hora}
-                         for t in tareas if t.formato_id not in hechos]
+                         for t in tareas if (t.id, dia) not in hechas]
 
 
 def cierre_json(c):

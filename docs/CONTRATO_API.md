@@ -311,6 +311,8 @@ Errores: `400` si el formato no está publicado, si la versión no existe o si f
 - Una fecha más de 10 minutos en el futuro responde `400`. Con más de un año de atraso se usa la hora de llegada.
 - Si no llegan estos datos (versiones anteriores), se usan `automaticos.fecha` y `hora`.
 
+**Trabajadores permitidos (RF_02 CA4).** Quien trabaja con faenas asignadas solo puede incluir a trabajadores de esas faenas (`400`). En una corrección se aceptan también los del original.
+
 **Corregir un rechazado.** Se envía un registro nuevo con `"corrige": <id del rechazado>`. Puede hacerlo su autor o un administrador, con el mismo formato; la faena es la del original. El original se conserva y su documento deja de ser obligatorio. La corrección cuenta para el día del original (`fecha_jornada`). `409` si no está rechazado o ya fue corregido. Un registro rechazado no da la tarea por hecha en el calendario, el cierre ni el cumplimiento.
 
 El PDF del registro queda archivado en la carpeta y se actualiza al aprobar o rechazar.
@@ -322,9 +324,9 @@ El PDF del registro queda archivado en la carpeta y se actualiza al aprobar o re
 - `?desde=AAAA-MM-DD`: solo los del día indicado en adelante.
 - `?pagina=1&tamano=20` (máximo 100) → `{ "total", "pagina", "paginas", "resultados": [...] }`.
 
-**`GET /api/registros/{id}/`** → el registro completo, con `valores`, `campos`, `nomina` e `integro`. El trabajador recibe, en las tablas, solo su fila.
+**`GET /api/registros/{id}/`** → el registro completo, con `valores`, `campos`, `nomina` e `integro`. `codigo`, `formato` y `servicio` son los del momento del envío, aunque después se renombren. El trabajador recibe, en las tablas, solo su fila.
 
-**`GET /api/registros/{id}/verificar/`** → `{ "id", "hash_guardado", "hash_actual", "integro" }`. La huella cubre respuestas, datos automáticos, resultado, autor, empresa, faena, formato, versión y fecha; otra cubre la aprobación o el rechazo. `integro` es `null` en los registros anteriores a la huella.
+**`GET /api/registros/{id}/verificar/`** → `{ "id", "hash_guardado", "hash_actual", "integro" }`. La huella cubre respuestas, datos automáticos, resultado, autor, empresa, faena, formato, versión, fecha, la identidad de quienes firman y los nombres de la empresa, la faena, el mandante y el formato al enviarlo; otra cubre la aprobación o el rechazo. `integro` es `null` en los registros anteriores a la huella.
 
 **`POST /api/registros/{id}/validacion/`** → `{ "estado": "APROBADO" | "RECHAZADO", "motivo": "texto" }` → `Registro`.
 `400 { "detail": "Indica el motivo del rechazo" }` si se rechaza sin motivo. Solo roles validadores (sección 4).
@@ -366,6 +368,8 @@ Un solo cálculo (`backend/operacion/cumplimiento.py`) alimenta el panel, los re
 - El registro incluye `capacitacion_id`, `tema` y `decision`; su detalle, además, `resolucion`.
 - Alertas: tipo nuevo `REINDUCCION`.
 - Tareas y calendario: `cargos`, `procedimiento`, `documentos` (tipos exigidos) y `documentos_faltantes`.
+- **Varias tareas del mismo formato en un día.** Cada registro cumple una sola. `POST /api/registros/` acepta `tarea_id` (opcional), la tarea desde la que se llenó; sin él, cumple la primera que falte según su hora. Una corrección cumple la tarea del original.
+- `DELETE /api/tareas-programadas/{id}/`: la tarea deja de exigirse desde hoy. Sus días anteriores se conservan en el calendario y el avance. Si todavía no tenía días anteriores, se elimina.
 - `GET /api/cierres/` incluye `programadas`. Cerrar como `COMPLETO` un día sin tareas programadas responde `400`.
 - El panel incluye `justificados`: pendientes de cierres con observaciones de los últimos 30 días que siguen sin completarse.
 - `alerta_termino` aparece a 3 días del término solo si queda algo pendiente en la faena.
